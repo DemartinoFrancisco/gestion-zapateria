@@ -1,0 +1,44 @@
+-- 1. Tabla de Marcas (Independiente)
+CREATE TABLE marcas (
+    id_marca INT AUTO_INCREMENT PRIMARY KEY,
+    nombre_marca VARCHAR(50) NOT NULL UNIQUE
+);
+
+-- 2. Tabla de Categorías (Independiente)
+CREATE TABLE categorias (
+    id_categoria INT AUTO_INCREMENT PRIMARY KEY,
+    nombre_categoria VARCHAR(50) NOT NULL UNIQUE
+);
+
+-- 3. Tabla de Modelos (Depende de Marcas y Categorías)
+CREATE TABLE modelos_zapatos (
+    id_modelo INT AUTO_INCREMENT PRIMARY KEY,
+    nombre_modelo VARCHAR(100) NOT NULL,
+    id_marca INT NOT NULL,
+    id_categoria INT NOT NULL,
+    precio_lista DECIMAL(10,2) NOT NULL CHECK (precio_lista > 0),
+    activo BOOLEAN NOT NULL DEFAULT TRUE,
+    FOREIGN KEY (id_marca) REFERENCES marcas(id_marca),
+    FOREIGN KEY (id_categoria) REFERENCES categorias(id_categoria)
+);
+
+-- 4. Tabla de Inventario/Talles (Depende de Modelos)
+CREATE TABLE inventario_talles (
+    id_inventario INT AUTO_INCREMENT PRIMARY KEY,
+    id_modelo INT NOT NULL,
+    talle DECIMAL(4,1) NOT NULL,
+    stock_actual INT NOT NULL DEFAULT 0,
+    FOREIGN KEY (id_modelo) REFERENCES modelos_zapatos(id_modelo),
+    UNIQUE (id_modelo, talle) -- Garantiza que no haya dos filas para el mismo zapato y talle
+);
+
+-- 5. Tabla de Movimientos (Depende de Inventario/Talles)
+CREATE TABLE movimientos_stock (
+    id_movimiento INT AUTO_INCREMENT PRIMARY KEY,
+    id_inventario INT NOT NULL,
+    tipo ENUM('INGRESO', 'SALIDA') NOT NULL,
+    cantidad INT NOT NULL CHECK (cantidad > 0),
+    fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    observacion VARCHAR(255),
+    FOREIGN KEY (id_inventario) REFERENCES inventario_talles(id_inventario)
+);
