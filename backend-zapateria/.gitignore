@@ -60,6 +60,10 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 /generated/prisma
 
-# Archivos internos de Antigravity (IA) — no subir al repo
+# Carpetas internas de IAs — no subir al repo
 .agents/
+.claude/
+.cursor/
+.devin/
+.windsurf/
 /generated/prisma
