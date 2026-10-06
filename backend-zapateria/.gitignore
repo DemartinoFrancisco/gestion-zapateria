@@ -60,4 +60,6 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 /generated/prisma
 
+# Archivos internos de Antigravity (IA) — no subir al repo
+.agents/
 /generated/prisma
