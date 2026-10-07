@@ -7,7 +7,9 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   
   // Guardia de seguridad global
-  app.useGlobalPipes(new ValidationPipe());
+  // transform: true → activa los @Transform y @Type del DTO (convierte strings a boolean/number)
+  // whitelist: true → descarta cualquier campo que no esté definido en el DTO
+  app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
 
   // Configuración de Swagger
   const config = new DocumentBuilder()

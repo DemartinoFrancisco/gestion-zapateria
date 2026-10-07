@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { CreateZapatoDto } from './dto/create-zapato.dto.js';
-import { UpdateZapatoDto } from './dto/update-zapato.dto.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { CreateZapatoDto }               from './dto/create-zapato.dto.js';
+import { UpdateZapatoDto }               from './dto/update-zapato.dto.js';
+import { FilterZapatosDto }              from './dto/filter-zapatos.dto.js';
+import { PrismaService }                 from '../prisma/prisma.service.js';
 
 @Injectable()
 export class ZapatosService {
@@ -14,9 +15,48 @@ export class ZapatosService {
     });
   }
 
-  async findAll() {
+  async findAll(filtros: FilterZapatosDto = {}) {
+    const { marca, categoria, activo, precioMin, precioMax } = filtros;
+
     return this.prisma.modelos_zapatos.findMany({
-      where: { activo: true }, // Solo traemos los zapatos que no fueron "borrados"("apagados" poniendo su estado activo en false)
+      where: {
+        // ── Estado activo/inactivo ─────────────────────────────────────────
+        // Si el filtro no viene, por defecto solo traemos los activos.
+        activo: activo !== undefined ? activo : true,
+
+        // ── Rango de precios ──────────────────────────────────────────────
+        // Usamos gte (>=) y lte (<=). Si solo viene uno de los dos,
+        // Prisma aplica solo esa condición. Si no viene ninguno, esta clave
+        // queda como objeto vacío y Prisma la ignora automáticamente.
+        precio_lista: {
+          ...(precioMin !== undefined && { gte: precioMin }),
+          ...(precioMax !== undefined && { lte: precioMax }),
+        },
+
+        // ── Filtro por nombre de marca (texto parcial(con escribir una parte ya muestra resultados)) ──
+        ...(marca && {  // ← entrá a la tabla marcas
+          marcas: {
+            // MySQL es case-insensitive por defecto → "nike", "Nike" y "NIKE" devuelven los mismos resultados
+            nombre_marca: { contains: marca },
+          },
+        }),
+
+        // ── Filtro por nombre de categoría (texto parcial) ────────────────
+        // Igual que marca, navegamos a la tabla "categorias".
+        ...(categoria && {
+          categorias: {
+            // MySQL es case-insensitive por defecto → "running", "Running" y "RUNNING" devuelven los mismos resultados
+            nombre_categoria: { contains: categoria },
+          },
+        }),
+      },
+
+      // Incluimos los datos de marca y categoría en la respuesta para
+      // que el frontend pueda mostrar los nombres sin hacer peticiones extra.
+      include: {
+        marcas:     { select: { nombre_marca:     true } },
+        categorias: { select: { nombre_categoria: true } },
+      },
     });
   }
 
