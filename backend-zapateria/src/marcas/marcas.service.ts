@@ -105,4 +105,23 @@ export class MarcasService {
       zapatosInactivados: resultado.count,
     };
   }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Activar (reactivación masiva) de todos los modelos de zapatos de esta marca
+  // ───────────────────────────────────────────────────────────────────────────
+  async activarZapatos(id: number) {
+    // 1. Verificamos que la marca exista (si no, findOne arroja 404)
+    await this.findOne(id);
+
+    // 2. Pasamos a true el campo activo de todos los zapatos asociados
+    const resultado = await this.prisma.modelos_zapatos.updateMany({
+      where: { id_marca: id },
+      data: { activo: true },
+    });
+
+    return {
+      message: `Zapatos asociados a la marca con id ${id} reactivados con éxito`,
+      zapatosReactivados: resultado.count,
+    };
+  }
 }

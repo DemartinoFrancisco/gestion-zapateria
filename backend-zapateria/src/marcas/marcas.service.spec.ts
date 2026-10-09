@@ -143,4 +143,26 @@ describe('MarcasService (Unit Tests)', () => {
       data: { activo: false },
     });
   });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 6: activarZapatos()
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería reactivar los zapatos asociados a la marca y retornar la cantidad afectada', async () => {
+    const idMarca = 1;
+    const marcaExistente = { id_marca: idMarca, nombre_marca: 'Puma' };
+
+    mockPrismaService.marcas.findUnique.mockResolvedValue(marcaExistente);
+    mockPrismaService.modelos_zapatos.updateMany.mockResolvedValue({ count: 5 });
+
+    const resultado = await service.activarZapatos(idMarca);
+
+    expect(resultado).toEqual({
+      message: `Zapatos asociados a la marca con id ${idMarca} reactivados con éxito`,
+      zapatosReactivados: 5,
+    });
+    expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
+      where: { id_marca: idMarca },
+      data: { activo: true },
+    });
+  });
 });

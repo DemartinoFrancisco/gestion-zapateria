@@ -1,0 +1,181 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { NotFoundException, ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { CategoriasService } from './categorias.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { CreateCategoriaDto } from './dto/create-categoria.dto.js';
+
+const mockPrismaService = {
+  categorias: {
+    create: vi.fn(),
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+  },
+  modelos_zapatos: {
+    updateMany: vi.fn(),
+  },
+};
+
+describe('CategoriasService (Unit Tests)', () => {
+  let service: CategoriasService;
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        CategoriasService,
+        {
+          provide: PrismaService,
+          useValue: mockPrismaService,
+        },
+      ],
+    }).compile();
+
+    service = module.get<CategoriasService>(CategoriasService);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 1: create() exitoso
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería crear una categoría y retornar el registro generado', async () => {
+    const dto: CreateCategoriaDto = {
+      nombre_categoria: 'Botas',
+    };
+
+    const categoriaGuardada = {
+      id_categoria: 1,
+      nombre_categoria: 'Botas',
+    };
+
+    mockPrismaService.categorias.create.mockResolvedValue(categoriaGuardada);
+
+    const resultado = await service.create(dto);
+
+    expect(resultado).toEqual(categoriaGuardada);
+    expect(mockPrismaService.categorias.create).toHaveBeenCalledTimes(1);
+    expect(mockPrismaService.categorias.create).toHaveBeenCalledWith({
+      data: dto,
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 2: create() con nombre duplicado (Error P2002)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar ConflictException si el nombre ya existe (P2002)', async () => {
+    const dto: CreateCategoriaDto = {
+      nombre_categoria: 'Botas',
+    };
+
+    const errorP2002 = new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed',
+      {
+        code: 'P2002',
+        clientVersion: '7.0.0',
+      },
+    );
+
+    mockPrismaService.categorias.create.mockRejectedValue(errorP2002);
+
+    await expect(service.create(dto)).rejects.toThrow(ConflictException);
+    await expect(service.create(dto)).rejects.toThrow(
+      'La categoría "Botas" ya existe',
+    );
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 3: findOne() categoría no existente
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar NotFoundException si la categoría no existe', async () => {
+    const idInexistente = 999;
+    mockPrismaService.categorias.findUnique.mockResolvedValue(null);
+
+    await expect(service.findOne(idInexistente)).rejects.toThrow(NotFoundException);
+    await expect(service.findOne(idInexistente)).rejects.toThrow(
+      `La categoría con id ${idInexistente} no fue encontrada`,
+    );
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 4: remove() con zapatos asociados (Error P2003 de Foreign Key)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar ConflictException si tiene zapatos asociados al intentar borrarla (P2003)', async () => {
+    const idCategoria = 1;
+    const categoriaExistente = {
+      id_categoria: idCategoria,
+      nombre_categoria: 'Sandalias',
+    };
+
+    mockPrismaService.categorias.findUnique.mockResolvedValue(categoriaExistente);
+
+    const errorP2003 = new Prisma.PrismaClientKnownRequestError(
+      'Foreign key constraint failed',
+      {
+        code: 'P2003',
+        clientVersion: '7.0.0',
+      },
+    );
+
+    mockPrismaService.categorias.delete.mockRejectedValue(errorP2003);
+
+    await expect(service.remove(idCategoria)).rejects.toThrow(ConflictException);
+    await expect(service.remove(idCategoria)).rejects.toThrow(
+      'No se puede borrar la categoría porque tiene zapatos asociados en el inventario',
+    );
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 5: inactivarZapatos()
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería inactivar los zapatos asociados a la categoría y devolver el conteo', async () => {
+    const idCategoria = 1;
+    const categoriaExistente = {
+      id_categoria: idCategoria,
+      nombre_categoria: 'Deportivo',
+    };
+
+    mockPrismaService.categorias.findUnique.mockResolvedValue(categoriaExistente);
+    mockPrismaService.modelos_zapatos.updateMany.mockResolvedValue({ count: 8 });
+
+    const resultado = await service.inactivarZapatos(idCategoria);
+
+    expect(resultado).toEqual({
+      message: `Zapatos asociados a la categoría con id ${idCategoria} inactivados con éxito`,
+      zapatosInactivados: 8,
+    });
+    expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
+      where: { id_categoria: idCategoria },
+      data: { activo: false },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 6: activarZapatos()
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería reactivar los zapatos asociados a la categoría y devolver el conteo', async () => {
+    const idCategoria = 1;
+    const categoriaExistente = {
+      id_categoria: idCategoria,
+      nombre_categoria: 'Deportivo',
+    };
+
+    mockPrismaService.categorias.findUnique.mockResolvedValue(categoriaExistente);
+    mockPrismaService.modelos_zapatos.updateMany.mockResolvedValue({ count: 8 });
+
+    const resultado = await service.activarZapatos(idCategoria);
+
+    expect(resultado).toEqual({
+      message: `Zapatos asociados a la categoría con id ${idCategoria} reactivados con éxito`,
+      zapatosReactivados: 8,
+    });
+    expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
+      where: { id_categoria: idCategoria },
+      data: { activo: true },
+    });
+  });
+});
+

@@ -77,5 +77,18 @@ export class MarcasController {
   inactivarZapatos(@Param('id', ParseIntPipe) id: number) {
     return this.marcasService.inactivarZapatos(id);
   }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Ruta extra: Activar (reactivación masiva) de todos los zapatos de la marca
+  // ───────────────────────────────────────────────────────────────────────────
+  @Patch(':id/activar-zapatos')
+  @ApiOperation({
+    summary: 'Activar (reactivación masiva) de todos los zapatos asociados a esta marca',
+  })
+  @ApiResponse({ status: 200, description: 'Zapatos reactivados exitosamente' })
+  @ApiResponse({ status: 404, description: 'Marca no encontrada' })
+  activarZapatos(@Param('id', ParseIntPipe) id: number) {
+    return this.marcasService.activarZapatos(id);
+  }
 }
 
