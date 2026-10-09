@@ -4,6 +4,7 @@ import { ZapatosService }                                            from './zap
 import { CreateZapatoDto }                                           from './dto/create-zapato.dto.js';
 import { UpdateZapatoDto }                                           from './dto/update-zapato.dto.js';
 import { FilterZapatosDto }                                          from './dto/filter-zapatos.dto.js';
+import { AjustarPreciosDto }                                         from './dto/ajustar-precios.dto.js';
 
 @ApiTags('Zapatos')
 @Controller('zapatos')
@@ -13,6 +14,18 @@ export class ZapatosController {
   @Post()
   create(@Body() createZapatoDto: CreateZapatoDto) {
     return this.zapatosService.create(createZapatoDto);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // PATCH /zapatos/ajustar-precios — Ajuste masivo por porcentaje
+  // Ejemplos:
+  //   { "porcentaje": 10 }                                          → +10% a todos
+  //   { "porcentaje": -15, "marca": "Nike" }                        → -15% solo a Nike
+  //   { "porcentaje": 5, "categoria": "Running", "precioMax": 80000 }
+  // ─────────────────────────────────────────────────────────────────────────
+  @Patch('ajustar-precios')
+  ajustarPrecios(@Body() ajustarPreciosDto: AjustarPreciosDto) {
+    return this.zapatosService.ajustarPrecios(ajustarPreciosDto);
   }
 
   // ─────────────────────────────────────────────────────────────────────────

@@ -1,0 +1,108 @@
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { CreateMarcaDto } from './dto/create-marca.dto.js';
+import { UpdateMarcaDto } from './dto/update-marca.dto.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+@Injectable()
+export class MarcasService {
+  constructor(private prisma: PrismaService) {}
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Crear una nueva marca
+  // Atrapa el error P2002 (violación de clave unique en nombre_marca)
+  // ───────────────────────────────────────────────────────────────────────────
+  async create(createMarcaDto: CreateMarcaDto) {
+    try {
+      return await this.prisma.marcas.create({
+        data: createMarcaDto,
+      });
+    } catch (error) {
+      // P2002 = Unique constraint failed
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException(`La marca "${createMarcaDto.nombre_marca}" ya existe`);
+      }
+      throw error;
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Obtener todas las marcas registradas
+  // ───────────────────────────────────────────────────────────────────────────
+  async findAll() {
+    return this.prisma.marcas.findMany();
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Buscar una marca específica por su ID
+  // ───────────────────────────────────────────────────────────────────────────
+  async findOne(id: number) {
+    const marca = await this.prisma.marcas.findUnique({
+      where: { id_marca: id },
+    });
+
+    if (!marca) {
+      throw new NotFoundException(`La marca con id ${id} no fue encontrada`);
+    }
+
+    return marca;
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Actualizar nombre de una marca
+  // ───────────────────────────────────────────────────────────────────────────
+  async update(id: number, updateMarcaDto: UpdateMarcaDto) {
+    await this.findOne(id);
+
+    try {
+      return await this.prisma.marcas.update({
+        where: { id_marca: id },
+        data: updateMarcaDto,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException(`La marca "${updateMarcaDto.nombre_marca}" ya existe`);
+      }
+      throw error;
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Eliminación física (Hard Delete) (si la marca no tiene zapatos asociados, borra la fila de esta marca de la base de datos)
+  // Atrapa P2003 (Foreign Key Constraint) si tiene zapatos asociados en inventario
+  // ───────────────────────────────────────────────────────────────────────────
+  async remove(id: number) {
+    await this.findOne(id);
+
+    try {
+      return await this.prisma.marcas.delete({
+        where: { id_marca: id },
+      });
+    } catch (error) {
+      // P2003 = Foreign key constraint failed
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        throw new ConflictException('No se puede borrar la marca porque tiene zapatos asociados en el inventario');
+      }
+      throw error;
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Inactivar (borrado lógico masivo) de todos los modelos de zapatos de esta marca
+  // ───────────────────────────────────────────────────────────────────────────
+  async inactivarZapatos(id: number) {
+    // 1. Verificamos que la marca exista (si no, findOne arroja 404)
+    await this.findOne(id);
+
+    // 2. Pasamos a false el campo activo de todos los zapatos asociados
+    const resultado = await this.prisma.modelos_zapatos.updateMany({
+      where: { id_marca: id },
+      data: { activo: false },
+    });
+
+    return {
+      message: `Zapatos asociados a la marca con id ${id} inactivados con éxito`,
+      zapatosInactivados: resultado.count,
+    };
+  }
+}

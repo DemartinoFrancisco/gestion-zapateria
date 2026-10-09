@@ -1,8 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { NotFoundException, ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ZapatosService } from './zapatos.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateZapatoDto } from './dto/create-zapato.dto.js';
+import { AjustarPreciosDto } from './dto/ajustar-precios.dto.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TEST DOUBLE: Mock del PrismaService
@@ -20,11 +22,13 @@ import { CreateZapatoDto } from './dto/create-zapato.dto.js';
 // ─────────────────────────────────────────────────────────────────────────────
 const mockPrismaService = {
   modelos_zapatos: {
-    create:    vi.fn(),
-    findMany:  vi.fn(),
-    findFirst: vi.fn(),
-    update:    vi.fn(),
+    create:     vi.fn(),
+    findMany:   vi.fn(),
+    findFirst:  vi.fn(),
+    findUnique: vi.fn(),
+    update:     vi.fn(),
   },
+  $transaction: vi.fn(),
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -112,6 +116,30 @@ describe('ZapatosService (Unit Tests)', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
+  // CASO 1b — create() con nombre duplicado (Error P2002)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar ConflictException si el nombre del modelo ya existe (P2002)', async () => {
+    const infoDadaPorElUsuario: CreateZapatoDto = {
+      nombre_modelo: 'Air Max 90',
+      id_marca:      1,
+      id_categoria:  2,
+      precio_lista:  89999,
+    };
+
+    const errorP2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: '7.0.0',
+    });
+
+    mockPrismaService.modelos_zapatos.create.mockRejectedValue(errorP2002);
+
+    await expect(service.create(infoDadaPorElUsuario)).rejects.toThrow(ConflictException);
+    await expect(service.create(infoDadaPorElUsuario)).rejects.toThrow(
+      'El modelo "Air Max 90" ya existe',
+    );
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
   // CASO 2 — findAll() — solo registros activos en la BD
   // Escenario base: todos los registros están activos.
   // Verifica que el servicio envíe el filtro `{ activo: true }` a Prisma
@@ -134,9 +162,16 @@ describe('ZapatosService (Unit Tests)', () => {
     expect(resultado).toHaveLength(2);
     expect(resultado).toEqual(zapatosActivos);
 
-    // El servicio DEBE haber enviado el filtro de borrado lógico a Prisma
+    // El servicio DEBE haber enviado el filtro de borrado lógico a Prisma junto con las relaciones
     expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
-      where: { activo: true },
+      where: {
+        activo: true,
+        precio_lista: {},
+      },
+      include: {
+        marcas: { select: { nombre_marca: true } },
+        categorias: { select: { nombre_categoria: true } },
+      },
     });
   });
 
@@ -171,12 +206,19 @@ describe('ZapatosService (Unit Tests)', () => {
 
     // 4. Confirmamos que el servicio sí le pidió a Prisma filtrar por activo
     expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
-      where: { activo: true },
+      where: {
+        activo: true,
+        precio_lista: {},
+      },
+      include: {
+        marcas: { select: { nombre_marca: true } },
+        categorias: { select: { nombre_categoria: true } },
+      },
     });
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 3 — findOne() con id inexistente
+  // CASO 4 — findOne() con id inexistente
   // Verifica que el servicio lanze una NotFoundException (HTTP 404) cuando
   // Prisma devuelve null (registro no existe o está dado de baja lógica).
   // ───────────────────────────────────────────────────────────────────────────
@@ -196,6 +238,84 @@ describe('ZapatosService (Unit Tests)', () => {
     // Y que la query incluyó el filtro correcto (id + borrado lógico)
     expect(mockPrismaService.modelos_zapatos.findFirst).toHaveBeenCalledWith({
       where: { id_modelo: idInexistente, activo: true },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 5 — ajustarPrecios() con filtro de marca y aumento (+10%)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería ajustar los precios por porcentaje de los zapatos filtrados por marca', async () => {
+    const dto: AjustarPreciosDto = {
+      porcentaje: 10,
+      marca: 'Nike',
+    };
+
+    const zapatosEncontrados = [
+      { id_modelo: 1, nombre_modelo: 'Air Max 90', precio_lista: 100000, activo: true },
+    ];
+
+    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue(zapatosEncontrados);
+    mockPrismaService.modelos_zapatos.update.mockReturnValue({ fakeUpdate: true });
+    mockPrismaService.$transaction.mockResolvedValue([{}]);
+
+    const resultado = await service.ajustarPrecios(dto);
+
+    // 100000 * 1.10 = 110000
+    expect(resultado).toEqual({
+      message: 'Precios ajustados con éxito (+10%)',
+      zapatosModificados: 1,
+    });
+    expect(mockPrismaService.modelos_zapatos.update).toHaveBeenCalledWith({
+      where: { id_modelo: 1 },
+      data: { precio_lista: 110000 },
+    });
+    expect(mockPrismaService.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 6 — ajustarPrecios() cuando no se encuentran zapatos que coincidan
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería informar que no hubo coincidencias cuando findMany no devuelve resultados', async () => {
+    const dto: AjustarPreciosDto = {
+      porcentaje: -15,
+      marca: 'MarcaInexistente',
+    };
+
+    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue([]);
+
+    const resultado = await service.ajustarPrecios(dto);
+
+    expect(resultado).toEqual({
+      message: 'No se encontraron zapatos activos que coincidan con los criterios seleccionados',
+      zapatosModificados: 0,
+    });
+    expect(mockPrismaService.$transaction).not.toHaveBeenCalled();
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 7 — update() reactivando un zapato que estaba inactivo
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería permitir reactivar un zapato que estaba dado de baja lógica pasando activo: true', async () => {
+    const idZapato = 5;
+    const zapatoInactivoEnBD = {
+      id_modelo: idZapato,
+      nombre_modelo: 'Air Force 1',
+      activo: false,
+    };
+    const zapatoReactivado = {
+      ...zapatoInactivoEnBD,
+      activo: true,
+    };
+
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(zapatoInactivoEnBD);
+    mockPrismaService.modelos_zapatos.update.mockResolvedValue(zapatoReactivado);
+
+    const resultado = await service.update(idZapato, { activo: true });
+
+    expect(resultado.activo).toBe(true);
+    expect(mockPrismaService.modelos_zapatos.update).toHaveBeenCalledWith({
+      where: { id_modelo: idZapato },
+      data: { activo: true },
     });
   });
 });

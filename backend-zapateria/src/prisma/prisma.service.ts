@@ -11,7 +11,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
       port: 3306,
       user: 'root',
       password: 'root',
-      database: 'zapateria'
+      database: 'zapateria',
+      allowPublicKeyRetrieval: true, // Habilita la negociación de clave pública RSA con MySQL 8
     });
 
     // Le pasamos el adaptador a Prisma
