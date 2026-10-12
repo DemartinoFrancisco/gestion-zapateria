@@ -113,6 +113,11 @@ export class CategoriasService {
     // 1. Verificamos que la categoría exista (si no, findOne arroja 404)
     await this.findOne(id);
 
+
+    // REGLA DE NEGOCIO: Se inactiva el zapato del catálogo web, pero de forma intencional 
+    // NO se pone en cero la tabla 'inventario_talles'(stock). Las cajas físicas que ya 
+    // existen en el depósito deben seguir disponibles para venderse hasta agotar stock.
+
     // 2. Pasamos a false el campo activo de todos los zapatos asociados
     const resultado = await this.prisma.modelos_zapatos.updateMany({
       where: { id_categoria: id },
