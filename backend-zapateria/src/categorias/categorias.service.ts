@@ -107,21 +107,33 @@ export class CategoriasService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Inactivar (borrado lógico masivo) de todos los modelos de zapatos de esta categoría
+  // Inactivar (borrado lógico masivo teniendo en cuenta las banderas jerárquicas) de todos los modelos de zapatos de esta categoría
   // ───────────────────────────────────────────────────────────────────────────
   async inactivarZapatos(id: number) {
     // 1. Verificamos que la categoría exista (si no, findOne arroja 404)
     await this.findOne(id);
 
+    // REGLA DE NEGOCIO — BANDERAS JERÁRQUICAS:
+    // Se actualiza ÚNICAMENTE la bandera `categoria_activa` (= false) y NO el campo
+    // `activo` del zapato. Esto preserva la "memoria del estado individual":
+    // si un zapato ya estaba discontinuado (activo: false) antes de que se
+    // inactivara la categoría, al reactivar la categoría (categoria_activa: true)
+    // ese zapato seguirá sin aparecer en el catálogo, porque su `activo` propio
+    // sigue siendo false. Solo los zapatos que tenían activo: true se "resucitan"
+    // correctamente.
+    //
+    // Un zapato es visible en catálogo únicamente si:
+    //   activo == true  AND  marca_activa == true  AND  categoria_activa == true
+    //
+    // REGLA SECUNDARIA: Se inactiva el zapato del catálogo web, pero de forma
+    // intencional NO se pone en cero la tabla 'inventario_talles'(stock). Las
+    // cajas físicas que ya existen en el depósito deben seguir disponibles para
+    // venderse hasta agotar stock.
 
-    // REGLA DE NEGOCIO: Se inactiva el zapato del catálogo web, pero de forma intencional 
-    // NO se pone en cero la tabla 'inventario_talles'(stock). Las cajas físicas que ya 
-    // existen en el depósito deben seguir disponibles para venderse hasta agotar stock.
-
-    // 2. Pasamos a false el campo activo de todos los zapatos asociados
+    // 2. Marcamos la bandera heredada de categoría en false para todos los zapatos asociados
     const resultado = await this.prisma.modelos_zapatos.updateMany({
       where: { id_categoria: id },
-      data: { activo: false },
+      data: { categoria_activa: false },
     });
 
     return {
@@ -131,16 +143,23 @@ export class CategoriasService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Activar (reactivación masiva) de todos los modelos de zapatos de esta categoría
+  // Activar (reactivación masiva teniendo en cuenta las banderas jerárquicas) de todos los modelos de zapatos de esta categoría
   // ───────────────────────────────────────────────────────────────────────────
   async activarZapatos(id: number) {
     // 1. Verificamos que la categoría exista (si no, findOne arroja 404)
     await this.findOne(id);
 
-    // 2. Pasamos a true el campo activo de todos los zapatos asociados
+    // REGLA DE NEGOCIO — BANDERAS JERÁRQUICAS:
+    // Se restaura ÚNICAMENTE la bandera `categoria_activa` (= true). El campo
+    // `activo` individual de cada zapato NO se toca. De esta forma, si un zapato
+    // fue discontinuado manualmente (activo: false) antes de la inactivación de la
+    // categoría, al reactivar la categoría ese zapato individual permanecerá
+    // inactivo, respetando la decisión puntual que se tomó sobre ese modelo.
+
+    // 2. Restauramos la bandera heredada de categoría a true para todos los zapatos asociados
     const resultado = await this.prisma.modelos_zapatos.updateMany({
       where: { id_categoria: id },
-      data: { activo: true },
+      data: { categoria_activa: true },
     });
 
     return {
@@ -149,4 +168,5 @@ export class CategoriasService {
     };
   }
 }
+
 

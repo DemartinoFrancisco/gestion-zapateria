@@ -5,5 +5,6 @@ import { ZapatosController } from './zapatos.controller.js';
 @Module({
   controllers: [ZapatosController],
   providers: [ZapatosService],
+  exports: [ZapatosService],
 })
 export class ZapatosModule {}

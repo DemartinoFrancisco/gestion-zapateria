@@ -123,9 +123,11 @@ describe('MarcasService (Unit Tests)', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 5: inactivarZapatos()
+  // CASO 5: inactivarZapatos() — con banderas
+  // Verifica que la inactivación en cascada toque únicamente `marca_activa`
+  // y NO el campo `activo` del zapato (para preservar su estado individual)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería inactivar los zapatos asociados a la marca y retornar la cantidad afectada', async () => {
+  it('debería inactivar la bandera marca_activa de los zapatos asociados sin tocar su campo activo individual', async () => {
     const idMarca = 1;
     const marcaExistente = { id_marca: idMarca, nombre_marca: 'Puma' };
 
@@ -138,16 +140,19 @@ describe('MarcasService (Unit Tests)', () => {
       message: `Zapatos asociados a la marca con id ${idMarca} inactivados con éxito`,
       zapatosInactivados: 5,
     });
+    // ASERCIÓN CLAVE: se debe actualizar `marca_activa`, NO `activo`
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
       where: { id_marca: idMarca },
-      data: { activo: false },
+      data: { marca_activa: false },
     });
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 6: activarZapatos()
+  // CASO 6: activarZapatos() — con banderas
+  // Verifica que la reactivación en cascada solo restaure `marca_activa`
+  // y NO sobrescriba el campo `activo` individual de cada zapato
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería reactivar los zapatos asociados a la marca y retornar la cantidad afectada', async () => {
+  it('debería restaurar la bandera marca_activa de los zapatos asociados sin tocar su campo activo individual', async () => {
     const idMarca = 1;
     const marcaExistente = { id_marca: idMarca, nombre_marca: 'Puma' };
 
@@ -160,9 +165,10 @@ describe('MarcasService (Unit Tests)', () => {
       message: `Zapatos asociados a la marca con id ${idMarca} reactivados con éxito`,
       zapatosReactivados: 5,
     });
+    // ASERCIÓN CLAVE: se debe restaurar `marca_activa`, NO sobreescribir `activo`
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
       where: { id_marca: idMarca },
-      data: { activo: true },
+      data: { marca_activa: true },
     });
   });
 });

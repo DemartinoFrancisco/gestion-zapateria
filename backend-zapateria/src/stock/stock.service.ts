@@ -7,7 +7,6 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateStockDto } from './dto/create-stock.dto.js';
-import { UpdateStockDto } from './dto/update-stock.dto.js';
 
 @Injectable()
 export class StockService {
@@ -81,26 +80,28 @@ export class StockService {
     return stock;
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // Actualizar un registro de inventario (únicamente stock_actual)
-  // Al no permitirse modificar id_modelo ni talle, no pueden ocurrir colisiones
-  // de clave única (P2002) ni violaciones de foreign key (P2003).
-  // ───────────────────────────────────────────────────────────────────────────
-  async update(id: number, updateStockDto: UpdateStockDto) {
-    await this.findOne(id);
-
-    return this.prisma.inventario_talles.update({
-      where: { id_inventario: id },
-      data: updateStockDto,
-    });
-  }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Borrado físico (Hard Delete) del registro de inventario (sirve para corregir errores humanos especificos,
-  //  como por ejemplo poner un talle 48 para un modelo de zapatos de bebe, pero en el día a día no se usa, ya que para poner que el stock de cierto modelo y talle esta en 0, usas la función de update))
+  // Borrado físico blindado (Safe Hard Delete) del registro de inventario (sirve para corregir errores humanos especificos,
+  // como por ejemplo poner un talle 48 para un modelo de zapatos de bebe)
+  // 1. Busca el registro de inventario (lanza NotFoundException si no existe).
+  // 2. Cuenta los movimientos históricos en movimientos_stock.
+  // 3. Si tiene movimientos (> 0), bloquea el borrado con ConflictException para
+  //    garantizar la integridad referencial y la auditoría.
+  // 4. Si tiene 0 movimientos, permite el borrado físico para corregir errores humanos de tipeo.
   // ───────────────────────────────────────────────────────────────────────────
   async remove(id: number) {
     await this.findOne(id);
+
+    const movimientosCount = await this.prisma.movimientos_stock.count({
+      where: { id_inventario: id },
+    });
+
+    if (movimientosCount > 0) {
+      throw new ConflictException(
+        'No se puede eliminar el talle porque ya posee movimientos de stock en el historial de auditoría',
+      );
+    }
 
     return this.prisma.inventario_talles.delete({
       where: { id_inventario: id },

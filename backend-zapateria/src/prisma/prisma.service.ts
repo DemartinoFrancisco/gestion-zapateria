@@ -1,17 +1,18 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit {
+export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor() {
-    // Creamos el adaptador con las credenciales de tu Docker
+    // Leemos las credenciales desde variables de entorno (.env)
+    // Nunca deben estar escritas directamente en el código fuente
     const adapter = new PrismaMariaDb({
-      host: 'localhost',
-      port: 3306,
-      user: 'root',
-      password: 'root',
-      database: 'zapateria',
+      host:     process.env.DB_HOST     ?? 'localhost',
+      port:     Number(process.env.DB_PORT ?? 3306),
+      user:     process.env.DB_USER     ?? 'root',
+      password: process.env.DB_PASSWORD ?? '',
+      database: process.env.DB_NAME     ?? 'zapateria',
       allowPublicKeyRetrieval: true, // Habilita la negociación de clave pública RSA con MySQL 8
     });
 
@@ -21,5 +22,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
 
   async onModuleInit() {
     await this.$connect();
+  }
+
+  // Cierra la conexión limpiamente cuando NestJS apaga el servidor
+  async onModuleDestroy() {
+    await this.$disconnect();
   }
 }

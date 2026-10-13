@@ -9,7 +9,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { StockService } from './stock.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateStockDto } from './dto/create-stock.dto.js';
-import { UpdateStockDto } from './dto/update-stock.dto.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TEST DOUBLE: Mock del PrismaService para inventario_talles y modelos_zapatos
@@ -24,6 +23,9 @@ const mockPrismaService = {
     findUnique: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+  },
+  movimientos_stock: {
+    count: vi.fn(),
   },
 };
 
@@ -252,40 +254,35 @@ describe('StockService (Unit Tests)', () => {
     );
   });
 
+
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 9: update() exitoso
+  // CASO 9: remove() con movimientos asociados (lanza Exception)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería actualizar el registro de inventario correctamente', async () => {
+  it('debería lanzar ConflictException si el registro de inventario tiene movimientos de stock asociados', async () => {
     const id = 1;
-    const updateDto: UpdateStockDto = { stock_actual: 20 };
     const stockExistente = {
       id_inventario: id,
       id_modelo: 1,
       talle: 42,
       stock_actual: 8,
     };
-    const stockActualizado = { ...stockExistente, stock_actual: 20 };
 
     mockPrismaService.inventario_talles.findUnique.mockResolvedValue(
       stockExistente,
     );
-    mockPrismaService.inventario_talles.update.mockResolvedValue(
-      stockActualizado,
+    mockPrismaService.movimientos_stock.count.mockResolvedValue(3);
+
+    await expect(service.remove(id)).rejects.toThrow(ConflictException);
+    await expect(service.remove(id)).rejects.toThrow(
+      'No se puede eliminar el talle porque ya posee movimientos de stock en el historial de auditoría',
     );
-
-    const resultado = await service.update(id, updateDto);
-
-    expect(resultado).toEqual(stockActualizado);
-    expect(mockPrismaService.inventario_talles.update).toHaveBeenCalledWith({
-      where: { id_inventario: id },
-      data: updateDto,
-    });
+    expect(mockPrismaService.inventario_talles.delete).not.toHaveBeenCalled();
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 10: remove() borrado físico exitoso
+  // CASO 10: remove() borrado físico exitoso (0 movimientos asociados)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería eliminar físicamente el registro de inventario', async () => {
+  it('debería eliminar físicamente el registro de inventario si no posee movimientos de stock', async () => {
     const id = 1;
     const stockExistente = {
       id_inventario: id,
@@ -297,11 +294,15 @@ describe('StockService (Unit Tests)', () => {
     mockPrismaService.inventario_talles.findUnique.mockResolvedValue(
       stockExistente,
     );
+    mockPrismaService.movimientos_stock.count.mockResolvedValue(0);
     mockPrismaService.inventario_talles.delete.mockResolvedValue(stockExistente);
 
     const resultado = await service.remove(id);
 
     expect(resultado).toEqual(stockExistente);
+    expect(mockPrismaService.movimientos_stock.count).toHaveBeenCalledWith({
+      where: { id_inventario: id },
+    });
     expect(mockPrismaService.inventario_talles.delete).toHaveBeenCalledWith({
       where: { id_inventario: id },
     });

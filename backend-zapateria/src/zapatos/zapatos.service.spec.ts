@@ -28,7 +28,12 @@ const mockPrismaService = {
     findUnique: vi.fn(),
     update:     vi.fn(),
   },
-  $transaction: vi.fn(),
+  $transaction: vi.fn((callbackOrOps) => {
+    if (typeof callbackOrOps === 'function') {
+      return callbackOrOps(mockPrismaService);
+    }
+    return Promise.resolve(callbackOrOps);
+  }),
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -52,6 +57,14 @@ describe('ZapatosService (Unit Tests)', () => {
     }).compile();
 
     service = module.get<ZapatosService>(ZapatosService);
+
+    // Aseguramos que $transaction ejecute el callback pasando el mock de Prisma
+    mockPrismaService.$transaction.mockImplementation((cb) => {
+      if (typeof cb === 'function') {
+        return cb(mockPrismaService);
+      }
+      return cb;
+    });
   });
 
   // Limpiamos el historial de llamadas de los mocks después de cada test
@@ -135,21 +148,22 @@ describe('ZapatosService (Unit Tests)', () => {
 
     await expect(service.create(infoDadaPorElUsuario)).rejects.toThrow(ConflictException);
     await expect(service.create(infoDadaPorElUsuario)).rejects.toThrow(
-      'El modelo "Air Max 90" ya existe',
+      'Ya existe un modelo llamado "Air Max 90" para esa marca',
     );
   });
 
   // ───────────────────────────────────────────────────────────────────────────
   // CASO 2 — findAll() — solo registros activos en la BD
   // Escenario base: todos los registros están activos.
-  // Verifica que el servicio envíe el filtro `{ activo: true }` a Prisma
+  // Verifica que el servicio envíe la TRIPLE condición de visibilidad a Prisma:
+  //   activo: true, marca_activa: true, categoria_activa: true
   // y reenvíe sin modificar la lista que Prisma retorna.
   // ───────────────────────────────────────────────────────────────────────────
   it('debería retornar todos los zapatos cuando todos están activos en la BD', async () => {
     // ARRANGE ─────────────────────────────────────────────────────────────────
     const zapatosActivos = [
-      { id_modelo: 1, nombre_modelo: 'Air Max 90',   precio_lista: 89999, activo: true },
-      { id_modelo: 2, nombre_modelo: 'Chuck Taylor', precio_lista: 54999, activo: true },
+      { id_modelo: 1, nombre_modelo: 'Air Max 90',   precio_lista: 89999, activo: true, marca_activa: true, categoria_activa: true },
+      { id_modelo: 2, nombre_modelo: 'Chuck Taylor', precio_lista: 54999, activo: true, marca_activa: true, categoria_activa: true },
     ];
 
     // El mock simula que Prisma ya aplicó el WHERE y devuelve solo los activos
@@ -162,14 +176,18 @@ describe('ZapatosService (Unit Tests)', () => {
     expect(resultado).toHaveLength(2);
     expect(resultado).toEqual(zapatosActivos);
 
-    // El servicio DEBE haber enviado el filtro de borrado lógico a Prisma junto con las relaciones
+    // El servicio DEBE haber enviado la triple condición de visibilidad a Prisma con paginación por defecto
     expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
+      skip: 0,
+      take: 20,
       where: {
-        activo: true,
-        precio_lista: {},
+        activo:           true,
+        marca_activa:     true,
+        categoria_activa: true,
+        precio_lista:     {},
       },
       include: {
-        marcas: { select: { nombre_marca: true } },
+        marcas:     { select: { nombre_marca:     true } },
         categorias: { select: { nombre_categoria: true } },
       },
     });
@@ -178,16 +196,16 @@ describe('ZapatosService (Unit Tests)', () => {
   // ───────────────────────────────────────────────────────────────────────────
   // CASO 3 — findAll() — BD con registros mixtos (activo true y false)
   // Escenario realista: hay zapatos dados de baja lógica (activo: false).
-  // Verifica que el filtro `{ activo: true }` del servicio excluya los
+  // Verifica que la triple condición de visibilidad excluya los
   // inactivos y devuelva únicamente el zapato disponible.
   //
   // ───────────────────────────────────────────────────────────────────────────
   it('debería retornar solo el zapato activo cuando la BD contiene un zapato activo y uno inactivo', async () => {
     // ARRANGE ─────────────────────────────────────────────────────────────────
-    const zapatoActivo   = { id_modelo: 1, nombre_modelo: 'Air Max 90',        precio_lista: 89999, activo: true  };
-    const zapatoInactivo = { id_modelo: 2, nombre_modelo: 'Modelo Dado de Baja', precio_lista: 49999, activo: false };
+    const zapatoActivo   = { id_modelo: 1, nombre_modelo: 'Air Max 90',        precio_lista: 89999, activo: true,  marca_activa: true, categoria_activa: true  };
+    const zapatoInactivo = { id_modelo: 2, nombre_modelo: 'Modelo Dado de Baja', precio_lista: 49999, activo: false, marca_activa: true, categoria_activa: true };
 
-    // El mock simula lo que Prisma devolvería con WHERE activo = true:
+    // El mock simula lo que Prisma devolvería con la triple condición:
     // solo el registro activo, como si el inactivo no existiera para la query
     mockPrismaService.modelos_zapatos.findMany.mockResolvedValue([zapatoActivo]);
 
@@ -204,14 +222,18 @@ describe('ZapatosService (Unit Tests)', () => {
     // 3. El zapato inactivo NO debe aparecer en la respuesta
     expect(resultado).not.toContainEqual(zapatoInactivo);
 
-    // 4. Confirmamos que el servicio sí le pidió a Prisma filtrar por activo
+    // 4. Confirmamos que el servicio envió la triple condición de visibilidad con paginación
     expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
+      skip: 0,
+      take: 20,
       where: {
-        activo: true,
-        precio_lista: {},
+        activo:           true,
+        marca_activa:     true,
+        categoria_activa: true,
+        precio_lista:     {},
       },
       include: {
-        marcas: { select: { nombre_marca: true } },
+        marcas:     { select: { nombre_marca:     true } },
         categorias: { select: { nombre_categoria: true } },
       },
     });
@@ -256,7 +278,6 @@ describe('ZapatosService (Unit Tests)', () => {
 
     mockPrismaService.modelos_zapatos.findMany.mockResolvedValue(zapatosEncontrados);
     mockPrismaService.modelos_zapatos.update.mockReturnValue({ fakeUpdate: true });
-    mockPrismaService.$transaction.mockResolvedValue([{}]);
 
     const resultado = await service.ajustarPrecios(dto);
 
@@ -289,7 +310,8 @@ describe('ZapatosService (Unit Tests)', () => {
       message: 'No se encontraron zapatos activos que coincidan con los criterios seleccionados',
       zapatosModificados: 0,
     });
-    expect(mockPrismaService.$transaction).not.toHaveBeenCalled();
+    expect(mockPrismaService.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockPrismaService.modelos_zapatos.update).not.toHaveBeenCalled();
   });
 
   // ───────────────────────────────────────────────────────────────────────────

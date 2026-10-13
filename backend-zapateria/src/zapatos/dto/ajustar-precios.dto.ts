@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsOptional, IsString, Min, Max } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
@@ -7,14 +7,19 @@ export class AjustarPreciosDto {
   // Porcentaje de ajuste:
   // Positivo para aumentos (ej: 10 representa +10%)
   // Negativo para descuentos/ofertas (ej: -15 representa -15%)
+  // Límite: entre -99% (no se puede reducir a cero) y +1000%
   // ──────────────────────────────────────────────────────────────────────────
   @ApiProperty({
-    description: 'Porcentaje de ajuste. Positivo para aumento (ej: 10 = +10%), negativo para descuento (ej: -15 = -15%)',
+    description: 'Porcentaje de ajuste. Positivo para aumento (ej: 10 = +10%), negativo para descuento (ej: -15 = -15%). Rango permitido: -99 a 1000.',
     example: 10,
+    minimum: -99,
+    maximum: 1000,
   })
   @Type(() => Number)
   @IsNumber({}, { message: 'El porcentaje debe ser un valor numérico' })
   @IsNotEmpty({ message: 'El porcentaje no puede estar vacío' })
+  @Min(-99, { message: 'El porcentaje no puede ser menor a -99% (no se puede reducir el precio a cero o menos)' })
+  @Max(1000, { message: 'El porcentaje no puede ser mayor a 1000%' })
   porcentaje: number;
 
   // ──────────────────────────────────────────────────────────────────────────

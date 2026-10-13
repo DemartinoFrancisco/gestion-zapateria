@@ -9,7 +9,7 @@ import { PrismaService }                 from '../prisma/prisma.service.js';
 @Injectable()
 export class ZapatosService {
   // Inyectamos el PrismaService para poder hablar con la base de datos
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async create(createZapatoDto: CreateZapatoDto) {
     try {
@@ -18,20 +18,37 @@ export class ZapatosService {
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException(`El modelo "${createZapatoDto.nombre_modelo}" ya existe`);
+        throw new ConflictException(`Ya existe un modelo llamado "${createZapatoDto.nombre_modelo}" para esa marca`);
       }
       throw error;
     }
   }
 
   async findAll(filtros: FilterZapatosDto = {}) {
-    const { marca, categoria, activo, precioMin, precioMax } = filtros;
+    const { marca, categoria, activo, precioMin, precioMax, page = 1, limit = 20 } = filtros;
 
     return this.prisma.modelos_zapatos.findMany({
+      // ── Paginación ────────────────────────────────────────────────────────
+      // skip: cuántos registros saltar (página anterior × cantidad por página)
+      // take: cuántos traer en esta página
+      skip:  (page - 1) * limit,
+      take:  limit,
+
       where: {
-        // ── Estado activo/inactivo ─────────────────────────────────────────
-        // Si el filtro no viene, por defecto solo traemos los activos.
-        activo: activo !== undefined ? activo : true,
+        // ── Triple condición de visibilidad en catálogo web ────────────────
+        // REGLA DE NEGOCIO — banderas:
+        // Un zapato solo se considera visible si cumple simultáneamente:
+        //   1. activo == true          → el zapato NO fue discontinuado individualmente
+        //   2. marca_activa == true    → la marca padre NO está inactiva
+        //   3. categoria_activa == true → la categoría padre NO está inactiva
+        //
+        // Esto garantiza que al reactivar una marca o categoría no se "resuciten"
+        // modelos que habían sido discontinuados de forma individual con anterioridad.
+        // Si el filtro `activo` viene explícito (ej: activo=false para el panel admin),
+        // se respeta ese valor; de lo contrario el default es true (catálogo público).
+        activo:           activo !== undefined ? activo : true,
+        marca_activa:     true,
+        categoria_activa: true,
 
         // ── Rango de precios ──────────────────────────────────────────────
         // Usamos gte (>=) y lte (<=). Si solo viene uno de los dos,
@@ -105,7 +122,7 @@ export class ZapatosService {
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException(`El modelo "${updateZapatoDto.nombre_modelo}" ya existe`);
+        throw new ConflictException(`Ya existe un modelo llamado "${updateZapatoDto.nombre_modelo}" para esa marca`);
       }
       throw error;
     }
@@ -124,59 +141,62 @@ export class ZapatosService {
 
   // ───────────────────────────────────────────────────────────────────────────
   // Ajuste masivo de precios (aumento o descuento porcentual)
-  // Permite filtrar por nombre de marca, categoría y/o rango de precios
+  // Permite filtrar por nombre de marca, categoría y/o rango de precios.
+  // El SELECT y los UPDATEs ocurren dentro de la misma transacción para
+  // garantizar que ningún otro proceso modifique los precios entre medias.
   // ───────────────────────────────────────────────────────────────────────────
   async ajustarPrecios(dto: AjustarPreciosDto) {
     const { porcentaje, marca, categoria, precioMin, precioMax } = dto;
     const factor = 1 + porcentaje / 100;
 
-    // 1. Buscamos todos los zapatos activos que coincidan con los filtros
-    const zapatosAfectados = await this.prisma.modelos_zapatos.findMany({
-      where: {
-        activo: true, // Solo modificamos zapatos activos
-        precio_lista: {
-          ...(precioMin !== undefined && { gte: precioMin }),
-          ...(precioMax !== undefined && { lte: precioMax }),
+    return this.prisma.$transaction(async (tx) => {
+      // 1. SELECT dentro de la transacción — ningún otro proceso puede
+      //    modificar estos registros hasta que la transacción termine.
+      const zapatosAfectados = await tx.modelos_zapatos.findMany({
+        where: {
+          activo: true,
+          precio_lista: {
+            ...(precioMin !== undefined && { gte: precioMin }),
+            ...(precioMax !== undefined && { lte: precioMax }),
+          },
+          ...(marca && {
+            marcas: {
+              nombre_marca: { contains: marca },
+            },
+          }),
+          ...(categoria && {
+            categorias: {
+              nombre_categoria: { contains: categoria },
+            },
+          }),
         },
-        ...(marca && {
-          marcas: {
-            nombre_marca: { contains: marca },
-          },
-        }),
-        ...(categoria && {
-          categorias: {
-            nombre_categoria: { contains: categoria },
-          },
-        }),
-      },
-    });
-
-    if (zapatosAfectados.length === 0) {
-      return {
-        message: 'No se encontraron zapatos activos que coincidan con los criterios seleccionados',
-        zapatosModificados: 0,
-      };
-    }
-
-    // 2. Preparamos las operaciones de actualización para cada zapato
-    const operaciones = zapatosAfectados.map((zapato) => {
-      // Convertimos el Decimal de Prisma a número para la operación matemática
-      const precioActual = Number(zapato.precio_lista);
-      const nuevoPrecio = Number((precioActual * factor).toFixed(2));
-
-      return this.prisma.modelos_zapatos.update({
-        where: { id_modelo: zapato.id_modelo },
-        data: { precio_lista: nuevoPrecio },
       });
+
+      if (zapatosAfectados.length === 0) {
+        return {
+          message: 'No se encontraron zapatos activos que coincidan con los criterios seleccionados',
+          zapatosModificados: 0,
+        };
+      }
+
+      // 2. UPDATEs individuales dentro de la misma transacción
+      await Promise.all(
+        zapatosAfectados.map((zapato) => {
+          const precioActual = Number(zapato.precio_lista);
+          const nuevoPrecio = Number((precioActual * factor).toFixed(2));
+
+          return tx.modelos_zapatos.update({
+            where: { id_modelo: zapato.id_modelo },
+            data: { precio_lista: nuevoPrecio },
+          });
+        }),
+      );
+
+      const signo = porcentaje > 0 ? '+' : '';
+      return {
+        message: `Precios ajustados con éxito (${signo}${porcentaje}%)`,
+        zapatosModificados: zapatosAfectados.length,
+      };
     });
-
-    // 3. Ejecutamos todo atómicamente en una transacción
-    await this.prisma.$transaction(operaciones);
-
-    const signo = porcentaje > 0 ? '+' : '';
-    return {
-      message: `Precios ajustados con éxito (${signo}${porcentaje}%)`,
-      zapatosModificados: zapatosAfectados.length,
-    };
   }
 }

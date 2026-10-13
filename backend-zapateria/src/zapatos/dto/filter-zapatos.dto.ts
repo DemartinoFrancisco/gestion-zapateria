@@ -1,7 +1,8 @@
 import { IsOptional, IsString, IsNumber, IsBoolean, Min } from 'class-validator';
 import { Transform, Type }                                 from 'class-transformer';
+import { PaginacionDto }                                   from '../../common/dto/paginacion.dto.js';
 
-export class FilterZapatosDto {
+export class FilterZapatosDto extends PaginacionDto {
 
   // ──────────────────────────────────────────────────────────────────────────
   // FILTRO: nombre de marca
@@ -58,4 +59,3 @@ export class FilterZapatosDto {
   @Min(0)
   precioMax?: number;
 }
-

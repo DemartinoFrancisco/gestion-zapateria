@@ -18,6 +18,8 @@ CREATE TABLE modelos_zapatos (
     id_categoria INT NOT NULL,
     precio_lista DECIMAL(10,2) NOT NULL CHECK (precio_lista > 0),
     activo BOOLEAN NOT NULL DEFAULT TRUE,
+    marca_activa BOOLEAN NOT NULL DEFAULT TRUE,
+    categoria_activa BOOLEAN NOT NULL DEFAULT TRUE,
     FOREIGN KEY (id_marca) REFERENCES marcas(id_marca),
     FOREIGN KEY (id_categoria) REFERENCES categorias(id_categoria)
 );
@@ -29,7 +31,7 @@ CREATE TABLE inventario_talles (
     talle DECIMAL(4,1) NOT NULL,
     stock_actual INT NOT NULL DEFAULT 0,
     FOREIGN KEY (id_modelo) REFERENCES modelos_zapatos(id_modelo),
-    UNIQUE (id_modelo, talle) -- Garantiza que no haya dos filas para el mismo zapato y talle
+    UNIQUE (id_modelo, talle)
 );
 
 -- 5. Tabla de Movimientos (Depende de Inventario/Talles)
@@ -40,5 +42,7 @@ CREATE TABLE movimientos_stock (
     cantidad INT NOT NULL CHECK (cantidad > 0),
     fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     observacion VARCHAR(255),
-    FOREIGN KEY (id_inventario) REFERENCES inventario_talles(id_inventario)
+    FOREIGN KEY (id_inventario) REFERENCES inventario_talles(id_inventario) ON DELETE RESTRICT
 );
+
+ALTER TABLE modelos_zapatos ADD UNIQUE KEY modelo_marca_unico (nombre_modelo, id_marca);

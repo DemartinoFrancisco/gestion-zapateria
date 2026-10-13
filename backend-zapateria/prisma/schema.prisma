@@ -37,10 +37,13 @@ model modelos_zapatos {
   id_categoria      Int
   precio_lista      Decimal             @db.Decimal(10, 2)
   activo            Boolean             @default(true)
+  marca_activa      Boolean             @default(true)
+  categoria_activa  Boolean             @default(true)
   inventario_talles inventario_talles[]
   marcas            marcas              @relation(fields: [id_marca], references: [id_marca], onDelete: NoAction, onUpdate: NoAction, map: "modelos_zapatos_ibfk_1")
   categorias        categorias          @relation(fields: [id_categoria], references: [id_categoria], onDelete: NoAction, onUpdate: NoAction, map: "modelos_zapatos_ibfk_2")
 
+  @@unique([nombre_modelo, id_marca], map: "modelo_marca_unico")
   @@index([id_categoria], map: "id_categoria")
   @@index([id_marca], map: "id_marca")
 }
@@ -53,7 +56,7 @@ model movimientos_stock {
   cantidad          Int
   fecha_hora        DateTime               @default(now()) @db.DateTime(0)
   observacion       String?                @db.VarChar(255)
-  inventario_talles inventario_talles      @relation(fields: [id_inventario], references: [id_inventario], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_stock_ibfk_1")
+  inventario_talles inventario_talles      @relation(fields: [id_inventario], references: [id_inventario], onUpdate: NoAction, map: "movimientos_stock_ibfk_1")
 
   @@index([id_inventario], map: "id_inventario")
 }

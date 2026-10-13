@@ -129,9 +129,11 @@ describe('CategoriasService (Unit Tests)', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 5: inactivarZapatos()
+  // CASO 5: inactivarZapatos() — con banderas
+  // Verifica que la inactivación en cascada toque únicamente `categoria_activa`
+  // y NO el campo `activo` del zapato (para preservar su estado individual)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería inactivar los zapatos asociados a la categoría y devolver el conteo', async () => {
+  it('debería inactivar la bandera categoria_activa de los zapatos asociados sin tocar su campo activo individual', async () => {
     const idCategoria = 1;
     const categoriaExistente = {
       id_categoria: idCategoria,
@@ -147,16 +149,19 @@ describe('CategoriasService (Unit Tests)', () => {
       message: `Zapatos asociados a la categoría con id ${idCategoria} inactivados con éxito`,
       zapatosInactivados: 8,
     });
+    // ASERCIÓN CLAVE: se debe actualizar `categoria_activa`, NO `activo`
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
       where: { id_categoria: idCategoria },
-      data: { activo: false },
+      data: { categoria_activa: false },
     });
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 6: activarZapatos()
+  // CASO 6: activarZapatos() — con banderas
+  // Verifica que la reactivación en cascada solo restaure `categoria_activa`
+  // y NO sobrescriba el campo `activo` individual de cada zapato
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería reactivar los zapatos asociados a la categoría y devolver el conteo', async () => {
+  it('debería restaurar la bandera categoria_activa de los zapatos asociados sin tocar su campo activo individual', async () => {
     const idCategoria = 1;
     const categoriaExistente = {
       id_categoria: idCategoria,
@@ -172,10 +177,12 @@ describe('CategoriasService (Unit Tests)', () => {
       message: `Zapatos asociados a la categoría con id ${idCategoria} reactivados con éxito`,
       zapatosReactivados: 8,
     });
+    // ASERCIÓN CLAVE: se debe restaurar `categoria_activa`, NO sobreescribir `activo`
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
       where: { id_categoria: idCategoria },
-      data: { activo: true },
+      data: { categoria_activa: true },
     });
   });
 });
+
 

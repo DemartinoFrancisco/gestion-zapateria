@@ -3,7 +3,6 @@ import {
   Get,
   Post,
   Body,
-  Patch,
   Param,
   Delete,
   ParseIntPipe,
@@ -11,7 +10,6 @@ import {
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { StockService } from './stock.service.js';
 import { CreateStockDto } from './dto/create-stock.dto.js';
-import { UpdateStockDto } from './dto/update-stock.dto.js';
 
 @ApiTags('Stock')
 @Controller('stock')
@@ -48,7 +46,7 @@ export class StockController {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Ruta especial: Buscar todos los talles y stock por modelo de zapato
+  // Busca todos los talles y stock por modelo de zapato
   // Se declara antes de :id para evitar colisiones en el router de Express/NestJS
   // ───────────────────────────────────────────────────────────────────────────
   @Get('modelo/:id_modelo')
@@ -71,19 +69,6 @@ export class StockController {
     return this.stockService.findOne(id);
   }
 
-  @Patch(':id')
-  @ApiOperation({ summary: 'Actualizar la cantidad de stock de un registro de inventario' })
-  @ApiResponse({
-    status: 200,
-    description: 'Registro de stock actualizado con éxito',
-  })
-  @ApiResponse({ status: 404, description: 'Registro no encontrado' })
-  update(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() updateStockDto: UpdateStockDto,
-  ) {
-    return this.stockService.update(id, updateStockDto);
-  }
 
   @Delete(':id')
   @ApiOperation({
@@ -94,6 +79,11 @@ export class StockController {
     description: 'Registro de stock eliminado con éxito',
   })
   @ApiResponse({ status: 404, description: 'Registro no encontrado' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'No se puede eliminar el talle porque ya posee movimientos de stock en el historial de auditoría',
+  })
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.stockService.remove(id);
   }
