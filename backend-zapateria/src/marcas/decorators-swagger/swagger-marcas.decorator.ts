@@ -1,0 +1,84 @@
+import { applyDecorators } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+
+/* Documentación que usa la clase controller de marcas para que swagger se pueda visualizar correctamente.*/
+export function DocMarcas() {
+  return applyDecorators(ApiTags('Marcas'));
+}
+
+
+export function DocCrearMarca() {
+  return applyDecorators(
+    ApiOperation({ summary: 'Registrar una nueva marca' }),
+    ApiResponse({ status: 201, description: 'Marca creada con éxito' }),
+    ApiResponse({ status: 409, description: 'El nombre de la marca ya existe' }),
+  );
+}
+
+
+export function DocListarMarcas() {
+  return applyDecorators(
+    ApiOperation({ summary: 'Obtener todas las marcas' }),
+    ApiResponse({ status: 200, description: 'Listado completo de marcas' }),
+  );
+}
+
+
+export function DocObtenerMarca() {
+  return applyDecorators(
+    ApiOperation({ summary: 'Buscar una marca por su ID' }),
+    ApiResponse({ status: 200, description: 'Marca encontrada' }),
+    ApiResponse({ status: 404, description: 'Marca no encontrada' }),
+  );
+}
+
+
+export function DocActualizarMarca() {
+  return applyDecorators(
+    ApiOperation({ summary: 'Actualizar el nombre de una marca' }),
+    ApiResponse({ status: 200, description: 'Marca actualizada con éxito' }),
+    ApiResponse({ status: 404, description: 'Marca no encontrada' }),
+    ApiResponse({ status: 409, description: 'El nombre nuevo ya está en uso' }),
+  );
+}
+
+
+export function DocEliminarMarca() {
+  return applyDecorators(
+    ApiOperation({ summary: 'Eliminar una marca (Hard Delete)' }),
+    ApiResponse({ status: 200, description: 'Marca eliminada con éxito' }),
+    ApiResponse({ status: 404, description: 'Marca no encontrada' }),
+    ApiResponse({
+      status: 409,
+      description: 'No se puede eliminar porque tiene zapatos asociados',
+    }),
+  );
+}
+
+
+export function DocInactivarZapatos() {
+  return applyDecorators(
+    ApiOperation({
+      summary:
+        'Inactivar (baja lógica) todos los zapatos asociados a esta marca',
+    }),
+    ApiResponse({
+      status: 200,
+      description: 'Zapatos inactivados exitosamente',
+    }),
+    ApiResponse({ status: 404, description: 'Marca no encontrada' }),
+  );
+}
+
+
+export function DocActivarZapatos() {
+  return applyDecorators(
+    ApiOperation({
+      summary:
+        'Activar (reactivación masiva) de todos los zapatos asociados a esta marca',
+    }),
+    ApiResponse({ status: 200, description: 'Zapatos reactivados exitosamente' }),
+    ApiResponse({ status: 404, description: 'Marca no encontrada' }),
+  );
+}
+

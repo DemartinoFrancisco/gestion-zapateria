@@ -7,85 +7,55 @@ import {
   Delete,
   ParseIntPipe,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { StockService } from './stock.service.js';
 import { CreateStockDto } from './dto/create-stock.dto.js';
+import {
+  DocStock,
+  DocCrearStock,
+  DocListarStock,
+  DocObtenerStockPorModelo,
+  DocObtenerStock,
+  DocEliminarStock,
+} from './decorators-swagger/swagger-stock.decorator.js';
 
-@ApiTags('Stock')
+@DocStock()
 @Controller('stock')
 export class StockController {
   constructor(private readonly stockService: StockService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Registrar un talle y stock para un modelo de zapato' })
-  @ApiResponse({ status: 201, description: 'Registro de stock creado con éxito' })
-  @ApiResponse({
-    status: 400,
-    description: 'No se pueden registrar nuevos talles en un modelo inactivo',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'El modelo de zapato especificado no existe',
-  })
-  @ApiResponse({
-    status: 409,
-    description: 'Este zapato ya tiene este talle registrado',
-  })
+  @DocCrearStock()
   create(@Body() createStockDto: CreateStockDto) {
     return this.stockService.create(createStockDto);
   }
 
   @Get()
-  @ApiOperation({ summary: 'Listar todos los registros de inventario' })
-  @ApiResponse({
-    status: 200,
-    description: 'Listado completo del stock de talles',
-  })
+  @DocListarStock()
   findAll() {
     return this.stockService.findAll();
   }
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // Busca todos los talles y stock por modelo de zapato
-  // Se declara antes de :id para evitar colisiones en el router de Express/NestJS
-  // ───────────────────────────────────────────────────────────────────────────
+    // ───────────────────────────────────────────────────────────────────────────
+  // GET /stock/modelo/:id_modelo — Busca talles y stock por modelo de zapato.
+  // NOTA: Debe declararse ANTES de ':id'. Express evalúa las rutas de arriba hacia
+  // abajo; las rutas específicas deben ir antes de los comodines genéricos como
+  // ':id' para evitar que estos intercepten la petición por error.
+  // ─────────────────────────────────────────────────────────────────────────────
   @Get('modelo/:id_modelo')
-  @ApiOperation({
-    summary: 'Obtener todos los talles y stock de un modelo de zapato específico',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Listado de talles y stock para el modelo indicado',
-  })
+  @DocObtenerStockPorModelo()
   findByModelo(@Param('id_modelo', ParseIntPipe) id_modelo: number) {
     return this.stockService.findByModelo(id_modelo);
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Obtener un registro de inventario por su ID' })
-  @ApiResponse({ status: 200, description: 'Registro de inventario encontrado' })
-  @ApiResponse({ status: 404, description: 'Registro no encontrado' })
+  @DocObtenerStock()
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.stockService.findOne(id);
   }
 
-
   @Delete(':id')
-  @ApiOperation({
-    summary: 'Eliminar físicamente un registro de inventario (Hard Delete)',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Registro de stock eliminado con éxito',
-  })
-  @ApiResponse({ status: 404, description: 'Registro no encontrado' })
-  @ApiResponse({
-    status: 409,
-    description:
-      'No se puede eliminar el talle porque ya posee movimientos de stock en el historial de auditoría',
-  })
+  @DocEliminarStock()
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.stockService.remove(id);
   }
 }
-
