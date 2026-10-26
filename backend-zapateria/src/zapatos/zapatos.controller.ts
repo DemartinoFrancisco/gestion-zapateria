@@ -21,6 +21,7 @@ import {
   DocListarZapatos,
   DocObtenerZapato,
   DocActualizarZapato,
+  DocActivarZapato,
   DocEliminarZapato,
 } from './decorators-swagger/swagger-zapatos.decorator.js';
 
@@ -35,7 +36,6 @@ export class ZapatosController {
     return this.zapatosService.create(createZapatoDto);
   }
 
-
   // ─────────────────────────────────────────────────────────────────────────
   // PATCH /zapatos/ajustar-precios — Ajuste masivo por porcentaje
   // ─────────────────────────────────────────────────────────────────────────
@@ -45,7 +45,6 @@ export class ZapatosController {
     return this.zapatosService.ajustarPrecios(ajustarPreciosDto);
   }
 
-  
   // ─────────────────────────────────────────────────────────────────────────
   // GET /zapatos — lista con filtros opcionales y paginación
   // ─────────────────────────────────────────────────────────────────────────
@@ -54,7 +53,6 @@ export class ZapatosController {
   findAll(@Query() filtros: FilterZapatosDto) {
     return this.zapatosService.findAll(filtros);
   }
-
 
   @Get(':id')
   @DocObtenerZapato()
@@ -69,6 +67,15 @@ export class ZapatosController {
     @Body() updateZapatoDto: UpdateZapatoDto,
   ) {
     return this.zapatosService.update(id, updateZapatoDto);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // PATCH /zapatos/:id/activar — Reactivación individual de un modelo de zapato
+  // ─────────────────────────────────────────────────────────────────────────
+  @Patch(':id/activar')
+  @DocActivarZapato()
+  activar(@Param('id', ParseIntPipe) id: number) {
+    return this.zapatosService.activar(id);
   }
 
   @Delete(':id')

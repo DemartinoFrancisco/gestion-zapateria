@@ -1,5 +1,7 @@
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import Marcas from './pages/Marcas';
+import Categorias from './pages/Categorias';
+import Zapatos from './pages/Zapatos';
 
 function App() {
   return (
@@ -28,7 +30,41 @@ function App() {
                 <span>Marcas</span>
               </NavLink>
             </li>
-            {/* Las demás rutas (Categorías, Zapatos) las iremos agregando acá */}
+            <li>
+              <NavLink 
+                to="/categorias" 
+                className={({ isActive }) =>
+                  `flex items-center gap-2 px-4 py-2.5 rounded-lg transition font-medium text-sm ${
+                    isActive 
+                      ? 'bg-blue-600 text-white shadow' 
+                      : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                  }`
+                }
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                </svg>
+                <span>Categorías</span>
+              </NavLink>
+            </li>
+            <li>
+              <NavLink 
+                to="/zapatos" 
+                className={({ isActive }) =>
+                  `flex items-center gap-2 px-4 py-2.5 rounded-lg transition font-medium text-sm ${
+                    isActive 
+                      ? 'bg-blue-600 text-white shadow' 
+                      : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                  }`
+                }
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                </svg>
+                <span>Zapatos</span>
+              </NavLink>
+            </li>
+            {/* Las demás rutas (Stock, Movimientos, etc.) las iremos agregando acá */}
           </ul>
         </nav>
         
@@ -36,6 +72,8 @@ function App() {
         <main className="flex-1 bg-gray-50 overflow-y-auto">
           <Routes>
             <Route path="/marcas" element={<Marcas />} />
+            <Route path="/categorias" element={<Categorias />} />
+            <Route path="/zapatos" element={<Zapatos />} />
             <Route path="/" element={<Navigate to="/marcas" replace />} />
           </Routes>
         </main>

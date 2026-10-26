@@ -157,7 +157,6 @@ export default function Marcas() {
   const handlePromptDelete = (marca) => {
     setConfirmModal({
       title: `¿Eliminar la marca "${marca.nombre_marca}"?`,
-      subtitle: 'Eliminación física permanente (Hard Delete)',
       iconType: 'danger',
       details: [
         'Esta acción intentará eliminar la marca de la base de datos.',
@@ -187,12 +186,11 @@ export default function Marcas() {
   const handlePromptInactivar = (marca) => {
     setConfirmModal({
       title: `¿Inactivar zapatos de "${marca.nombre_marca}"?`,
-      subtitle: 'Baja lógica masiva por jerarquía de marca',
       iconType: 'warning',
       details: [
         'Se inactivaran todos los modelos de esta marca.',
-        'Los modelos quedarán ocultos del catálogo de ventas.',
-        'El stock físico en bodega permanecerá intacto para agotar existencias.',
+        'Los modelos quedarán ocultos del catálogo de zapatos.',
+        'El stock físico en inventario permanecerá intacto para agotar existencias.',
       ],
       confirmText: 'Sí, inactivar zapatos',
       confirmClass: 'bg-amber-600 hover:bg-amber-700',
@@ -221,11 +219,9 @@ export default function Marcas() {
   const handlePromptActivar = (marca) => {
     setConfirmModal({
       title: `¿Reactivar zapatos de "${marca.nombre_marca}"?`,
-      subtitle: 'Reactivación masiva en el catálogo',
       iconType: 'success',
       details: [
-        'Se reactivarán todos los modelos de esta marca(que estaban desactivados solo porque la marca estaba en desuso).',
-        'Volverán a ser visibles en el catálogo web siempre que no estuviesen discontinuados de forma individual.',
+        'Se reactivarán todos los modelos de esta marca(que estaban desactivados solo porque la marca estaba en desuso).'
       ],
       confirmText: 'Sí, reactivar zapatos',
       confirmClass: 'bg-emerald-600 hover:bg-emerald-700',
@@ -282,9 +278,6 @@ export default function Marcas() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Gestión de Marcas</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Administrá el catálogo de marcas, edición rápida y disponibilidad en tienda
-          </p>
         </div>
         <button
           onClick={handleOpenCreate}

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { Prisma }                         from '@prisma/client';
 import { CreateZapatoDto }               from './dto/create-zapato.dto.js';
 import { UpdateZapatoDto }               from './dto/update-zapato.dto.js';
@@ -29,7 +29,7 @@ export class ZapatosService {
 
     return this.prisma.modelos_zapatos.findMany({
       // ── Paginación ────────────────────────────────────────────────────────
-      // skip: cuántos registros saltar (página anterior × cantidad por página)
+      // skip: cuántos registros saltar/no ver (página anterior × cantidad por página)
       // take: cuántos traer en esta página
       skip:  (page - 1) * limit,
       take:  limit,
@@ -44,9 +44,11 @@ export class ZapatosService {
         //
         // Esto garantiza que al reactivar una marca o categoría no se "resuciten"
         // modelos que habían sido discontinuados de forma individual con anterioridad.
-        // Si el filtro `activo` viene explícito (ej: activo=false para el panel admin),
-        // se respeta ese valor; de lo contrario el default es true (catálogo público).
-        activo:           activo !== undefined ? activo : true,
+        
+        // ── Filtro por estado activo/inactivo (opcional) ───────────────────
+        // Si filtros.activo está definido (true o false), se filtra por ese estado.
+        // Si es undefined (omitido), se omite la condición de activo por completo para traer el catálogo completisimo.
+        ...(activo !== undefined && { activo }),
         marca_activa:     true,
         categoria_activa: true,
 
@@ -114,7 +116,7 @@ export class ZapatosService {
       throw new NotFoundException(`El zapato con id ${id} no fue encontrado`);
     }
 
-    // 2. Ejecutamos la actualización (incluyendo reactivación si enviaron activo: true)
+    // 2. Ejecutamos la actualización de datos comerciales
     try {
       return await this.prisma.modelos_zapatos.update({
         where: { id_modelo: id },
@@ -126,6 +128,23 @@ export class ZapatosService {
       }
       throw error;
     }
+  }
+
+  async activar(id: number) {
+    // 1. Verificamos que el zapato exista físicamente en la BD
+    const zapato = await this.prisma.modelos_zapatos.findUnique({
+      where: { id_modelo: id },
+    });
+
+    if (!zapato) {
+      throw new NotFoundException(`El zapato con id ${id} no fue encontrado`);
+    }
+
+    // 2. Cambiamos la bandera a activo: true (reactivación individual del modelo)
+    return this.prisma.modelos_zapatos.update({
+      where: { id_modelo: id },
+      data: { activo: true },
+    });
   }
 
   async remove(id: number) {
@@ -146,7 +165,12 @@ export class ZapatosService {
   // garantizar que ningún otro proceso modifique los precios entre medias.
   // ───────────────────────────────────────────────────────────────────────────
   async ajustarPrecios(dto: AjustarPreciosDto) {
-    const { porcentaje, marca, categoria, precioMin, precioMax } = dto;
+    const { porcentaje, marca, categoria, precioMin, precioMax, id_marca, id_categoria } = dto;
+
+    if (porcentaje === 0) {
+      throw new BadRequestException('El porcentaje no puede ser 0% (no generaría ningún cambio).');
+    }
+
     const factor = 1 + porcentaje / 100;
 
     return this.prisma.$transaction(async (tx) => {
@@ -155,6 +179,8 @@ export class ZapatosService {
       const zapatosAfectados = await tx.modelos_zapatos.findMany({
         where: {
           activo: true,
+          ...(id_marca !== undefined && { id_marca }),
+          ...(id_categoria !== undefined && { id_categoria }),
           precio_lista: {
             ...(precioMin !== undefined && { gte: precioMin }),
             ...(precioMax !== undefined && { lte: precioMax }),

@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import { NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ZapatosService } from './zapatos.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -153,30 +153,57 @@ describe('ZapatosService (Unit Tests)', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 2 — findAll() — solo registros activos en la BD
-  // Escenario base: todos los registros están activos.
-  // Verifica que el servicio envíe la TRIPLE condición de visibilidad a Prisma:
-  //   activo: true, marca_activa: true, categoria_activa: true
-  // y reenvíe sin modificar la lista que Prisma retorna.
+  // CASO 2 — findAll() sin filtro activo (filtro 'Todos')
+  // Verifica que si filtros.activo es undefined, se omita la condición
+  // de activo por completo para traer el catálogo histórico.
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería retornar todos los zapatos cuando todos están activos en la BD', async () => {
+  it('debería omitir la condición de activo cuando filtros.activo es undefined (filtro Todos)', async () => {
     // ARRANGE ─────────────────────────────────────────────────────────────────
-    const zapatosActivos = [
+    const zapatosHistorico = [
       { id_modelo: 1, nombre_modelo: 'Air Max 90',   precio_lista: 89999, activo: true, marca_activa: true, categoria_activa: true },
-      { id_modelo: 2, nombre_modelo: 'Chuck Taylor', precio_lista: 54999, activo: true, marca_activa: true, categoria_activa: true },
+      { id_modelo: 2, nombre_modelo: 'Chuck Taylor', precio_lista: 54999, activo: false, marca_activa: true, categoria_activa: true },
     ];
 
-    // El mock simula que Prisma ya aplicó el WHERE y devuelve solo los activos
-    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue(zapatosActivos);
+    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue(zapatosHistorico);
 
     // ACT ─────────────────────────────────────────────────────────────────────
     const resultado = await service.findAll();
 
     // ASSERT ──────────────────────────────────────────────────────────────────
     expect(resultado).toHaveLength(2);
-    expect(resultado).toEqual(zapatosActivos);
+    expect(resultado).toEqual(zapatosHistorico);
 
-    // El servicio DEBE haber enviado la triple condición de visibilidad a Prisma con paginación por defecto
+    // El servicio NO debe incluir la propiedad activo en el where
+    expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
+      skip: 0,
+      take: 20,
+      where: {
+        marca_activa:     true,
+        categoria_activa: true,
+        precio_lista:     {},
+      },
+      include: {
+        marcas:     { select: { nombre_marca:     true } },
+        categorias: { select: { nombre_categoria: true } },
+      },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 3 — findAll() con filtros.activo explícito (true o false)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería filtrar por activo: true cuando se solicita explícitamente', async () => {
+    // ARRANGE ─────────────────────────────────────────────────────────────────
+    const zapatoActivo = { id_modelo: 1, nombre_modelo: 'Air Max 90', precio_lista: 89999, activo: true, marca_activa: true, categoria_activa: true };
+    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue([zapatoActivo]);
+
+    // ACT ─────────────────────────────────────────────────────────────────────
+    const resultado = await service.findAll({ activo: true });
+
+    // ASSERT ──────────────────────────────────────────────────────────────────
+    expect(resultado).toHaveLength(1);
+    expect(resultado[0]).toEqual(zapatoActivo);
+
     expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
       skip: 0,
       take: 20,
@@ -193,41 +220,23 @@ describe('ZapatosService (Unit Tests)', () => {
     });
   });
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // CASO 3 — findAll() — BD con registros mixtos (activo true y false)
-  // Escenario realista: hay zapatos dados de baja lógica (activo: false).
-  // Verifica que la triple condición de visibilidad excluya los
-  // inactivos y devuelva únicamente el zapato disponible.
-  //
-  // ───────────────────────────────────────────────────────────────────────────
-  it('debería retornar solo el zapato activo cuando la BD contiene un zapato activo y uno inactivo', async () => {
+  it('debería filtrar por activo: false cuando se solicita explícitamente', async () => {
     // ARRANGE ─────────────────────────────────────────────────────────────────
-    const zapatoActivo   = { id_modelo: 1, nombre_modelo: 'Air Max 90',        precio_lista: 89999, activo: true,  marca_activa: true, categoria_activa: true  };
     const zapatoInactivo = { id_modelo: 2, nombre_modelo: 'Modelo Dado de Baja', precio_lista: 49999, activo: false, marca_activa: true, categoria_activa: true };
-
-    // El mock simula lo que Prisma devolvería con la triple condición:
-    // solo el registro activo, como si el inactivo no existiera para la query
-    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue([zapatoActivo]);
+    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue([zapatoInactivo]);
 
     // ACT ─────────────────────────────────────────────────────────────────────
-    const resultado = await service.findAll();
+    const resultado = await service.findAll({ activo: false });
 
     // ASSERT ──────────────────────────────────────────────────────────────────
-    // 1. Solo llega 1 resultado (el activo); el inactivo fue filtrado por Prisma
     expect(resultado).toHaveLength(1);
+    expect(resultado[0]).toEqual(zapatoInactivo);
 
-    // 2. El único resultado es el zapato activo
-    expect(resultado[0]).toEqual(zapatoActivo);
-
-    // 3. El zapato inactivo NO debe aparecer en la respuesta
-    expect(resultado).not.toContainEqual(zapatoInactivo);
-
-    // 4. Confirmamos que el servicio envió la triple condición de visibilidad con paginación
     expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
       skip: 0,
       take: 20,
       where: {
-        activo:           true,
+        activo:           false,
         marca_activa:     true,
         categoria_activa: true,
         precio_lista:     {},
@@ -315,9 +324,42 @@ describe('ZapatosService (Unit Tests)', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 7 — update() reactivando un zapato que estaba inactivo
+  // CASO 7 — update() modificando datos comerciales (nombre, precio, etc.)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería permitir reactivar un zapato que estaba dado de baja lógica pasando activo: true', async () => {
+  it('debería actualizar los datos comerciales de un zapato correctamente', async () => {
+    const idZapato = 5;
+    const zapatoExistente = {
+      id_modelo: idZapato,
+      nombre_modelo: 'Air Force 1',
+      precio_lista: 80000,
+      activo: true,
+    };
+    const datosActualizados = {
+      nombre_modelo: 'Air Force 1 Retro',
+      precio_lista: 95000,
+    };
+    const zapatoActualizado = {
+      ...zapatoExistente,
+      ...datosActualizados,
+    };
+
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(zapatoExistente);
+    mockPrismaService.modelos_zapatos.update.mockResolvedValue(zapatoActualizado);
+
+    const resultado = await service.update(idZapato, datosActualizados);
+
+    expect(resultado.nombre_modelo).toBe('Air Force 1 Retro');
+    expect(resultado.precio_lista).toBe(95000);
+    expect(mockPrismaService.modelos_zapatos.update).toHaveBeenCalledWith({
+      where: { id_modelo: idZapato },
+      data: datosActualizados,
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 8 — activar() reactivando un modelo de zapato inactivo
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería reactivar un zapato inactivo cambiando su bandera a activo: true', async () => {
     const idZapato = 5;
     const zapatoInactivoEnBD = {
       id_modelo: idZapato,
@@ -332,12 +374,34 @@ describe('ZapatosService (Unit Tests)', () => {
     mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(zapatoInactivoEnBD);
     mockPrismaService.modelos_zapatos.update.mockResolvedValue(zapatoReactivado);
 
-    const resultado = await service.update(idZapato, { activo: true });
+    const resultado = await service.activar(idZapato);
 
     expect(resultado.activo).toBe(true);
     expect(mockPrismaService.modelos_zapatos.update).toHaveBeenCalledWith({
       where: { id_modelo: idZapato },
       data: { activo: true },
     });
+  });
+
+  it('debería lanzar NotFoundException al intentar reactivar un zapato que no existe', async () => {
+    const idInexistente = 999;
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(null);
+
+    await expect(service.activar(idInexistente)).rejects.toThrow(NotFoundException);
+    await expect(service.activar(idInexistente)).rejects.toThrow(
+      `El zapato con id ${idInexistente} no fue encontrado`,
+    );
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 9 — ajustarPrecios() con porcentaje 0%
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar BadRequestException si el porcentaje de ajuste es 0%', async () => {
+    const dto: AjustarPreciosDto = { porcentaje: 0 };
+
+    await expect(service.ajustarPrecios(dto)).rejects.toThrow(BadRequestException);
+    await expect(service.ajustarPrecios(dto)).rejects.toThrow(
+      'El porcentaje no puede ser 0% (no generaría ningún cambio).',
+    );
   });
 });

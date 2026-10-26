@@ -5,6 +5,7 @@ import {
   ApiResponse,
   ApiParam,
   ApiQuery,
+  ApiBadRequestResponse,
 } from '@nestjs/swagger';
 import { movimientos_stock_tipo } from '@prisma/client';
 
@@ -67,13 +68,18 @@ export function DocListarMovimientos() {
     ApiQuery({
       name: 'limit',
       required: false,
-      description: 'Resultados por página, máx 100 (default: 20)',
+      description:
+        'Cantidad de resultados por página (tope máximo: 100, default: 20). Si supera 100, la solicitud será rechazada con 400 Bad Request.',
       type: Number,
     }),
     ApiResponse({
       status: 200,
       description:
         'Listado de movimientos filtrados y ordenados cronológicamente',
+    }),
+    ApiBadRequestResponse({
+      description:
+        'Parámetros de consulta (query params) inválidos o límite mayor a 100',
     }),
   );
 }

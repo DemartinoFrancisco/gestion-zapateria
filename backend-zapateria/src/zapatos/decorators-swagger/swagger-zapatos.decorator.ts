@@ -68,8 +68,7 @@ export function DocListarZapatos() {
     ApiQuery({
       name: 'activo',
       required: false,
-      description:
-        'true = activos en catálogo (default) | false = dados de baja',
+      description: 'true = activos | false = inactivos | omitido = todos',
     }),
     ApiQuery({
       name: 'precioMin',
@@ -90,12 +89,14 @@ export function DocListarZapatos() {
     ApiQuery({
       name: 'limit',
       required: false,
-      description: 'Resultados por página, máx 100 (default: 20)',
+      description:
+        'Cantidad de resultados por página (tope máximo: 100, default: 20). Si supera 100, la solicitud será rechazada con 400 Bad Request.',
       type: Number,
     }),
     ApiOkResponse({ description: 'Listado de zapatos obtenido con éxito' }),
     ApiBadRequestResponse({
-      description: 'Parámetros de consulta (query params) inválidos',
+      description:
+        'Parámetros de consulta (query params) inválidos o límite mayor a 100',
     }),
   );
 }
@@ -162,4 +163,25 @@ export function DocEliminarZapato() {
     }),
   );
 }
+
+export function DocActivarZapato() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'Reactivar un modelo de zapato inactivo (activo: true)',
+    }),
+    ApiParam({
+      name: 'id',
+      description: 'ID único del modelo de zapato a reactivar',
+      type: Number,
+    }),
+    ApiOkResponse({ description: 'Modelo de zapato reactivado con éxito' }),
+    ApiNotFoundResponse({
+      description: 'El zapato especificado no fue encontrado',
+    }),
+    ApiBadRequestResponse({
+      description: 'El ID ingresado debe ser un número entero',
+    }),
+  );
+}
+
 

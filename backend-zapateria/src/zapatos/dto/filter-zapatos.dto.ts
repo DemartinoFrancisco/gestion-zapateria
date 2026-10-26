@@ -21,12 +21,11 @@ export class FilterZapatosDto extends PaginacionDto {
   categoria?: string;
 
   // ──────────────────────────────────────────────────────────────────────────
-  // FILTRO: estado activo/inactivo
+  // FILTRO: estado activo/inactivo/todos
   // Los query params llegan como string ("true" / "false").
   // @Transform los convierte a boolean antes de que @IsBoolean los valide.
-  // Por defecto el servicio asume activo: true, pero este filtro permite
-  // traer los inactivos pasando activo=false.
-  // Ejemplo: GET /zapatos?activo=false
+  // Si no se envía (undefined), el backend no aplica filtro por estado y devuelve todo el catálogo histórico.
+  // Ejemplo: GET /zapatos?activo=true | GET /zapatos?activo=false | GET /zapatos (todos)
   // ──────────────────────────────────────────────────────────────────────────
   @IsOptional()
   @Transform(({ value }) => {

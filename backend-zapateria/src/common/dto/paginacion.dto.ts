@@ -18,7 +18,8 @@ export class PaginacionDto {
   page?: number = 1;
 
   @ApiPropertyOptional({
-    description: 'Cantidad de resultados por página (máximo 100)',
+    description:
+      'Cantidad de resultados por página (máximo 100). Valores superiores a 100 serán rechazados con 400 Bad Request.',
     example: 20,
     default: 20,
     minimum: 1,
@@ -28,7 +29,7 @@ export class PaginacionDto {
   @Type(() => Number)
   @IsInt({ message: 'limit debe ser un número entero' })
   @Min(1, { message: 'limit debe ser mayor o igual a 1' })
-  @Max(100, { message: 'limit no puede superar 100 resultados por página' })
+  @Max(100, { message: 'El límite máximo de resultados por página es de 100' })
   limit?: number = 20;
 }
 

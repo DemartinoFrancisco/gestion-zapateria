@@ -42,6 +42,7 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
   // Variables para fixtures de prueba
   let testMarcaId: number;
   let testCategoriaId: number;
+  let testZapatoId: number;
   const uniqueSuffix = Date.now();
   const testModeloNombre = `Air Max E2E ${uniqueSuffix}`;
 
@@ -126,6 +127,7 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
 
     expect(response.body).toBeDefined();
     expect(response.body.id_modelo).toBeTypeOf('number');
+    testZapatoId = response.body.id_modelo;
     expect(response.body.nombre_modelo).toBe(testModeloNombre);
     expect(response.body.id_marca).toBe(testMarcaId);
     expect(response.body.activo).toBe(true);
@@ -177,5 +179,48 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
       expect(primerZapato).toHaveProperty('marcas');
       expect(primerZapato).toHaveProperty('categorias');
     }
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // ESCENARIO 4: Regla de Seguridad de Paginación (Tope máximo de 100)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('4. Seguridad de Paginación: GET /zapatos?limit=150 es interceptado por ValidationPipe con 400 Bad Request', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/zapatos')
+      .query({ limit: 150 })
+      .expect(400);
+
+    expect(response.body.message).toContain(
+      'El límite máximo de resultados por página es de 100',
+    );
+    expect(response.body.error).toBe('Bad Request');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // ESCENARIO 5: Reactivación explícita PATCH /zapatos/:id/activar
+  // ───────────────────────────────────────────────────────────────────────────
+  it('5. Reactivación explícita: DELETE /zapatos/:id inactiva y PATCH /zapatos/:id/activar reactiva', async () => {
+    // 1. Inactivamos con DELETE (borrado lógico: activo = false)
+    await request(app.getHttpServer())
+      .delete(`/zapatos/${testZapatoId}`)
+      .expect(200);
+
+    // Verificamos que findOne (GET /zapatos/:id) devuelva 404 porque está inactivo
+    await request(app.getHttpServer())
+      .get(`/zapatos/${testZapatoId}`)
+      .expect(404);
+
+    // 2. Reactivamos
+    const resReactivar = await request(app.getHttpServer())
+      .patch(`/zapatos/${testZapatoId}/activar`)
+      .expect(200);
+
+    expect(resReactivar.body.activo).toBe(true);
+
+    // 3. Verificamos que vuelva a ser accesible por GET /zapatos/:id
+    const resGet = await request(app.getHttpServer())
+      .get(`/zapatos/${testZapatoId}`)
+      .expect(200);
+    expect(resGet.body.activo).toBe(true);
   });
 });
