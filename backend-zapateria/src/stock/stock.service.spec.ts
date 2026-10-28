@@ -53,11 +53,10 @@ describe('StockService (Unit Tests)', () => {
   // ───────────────────────────────────────────────────────────────────────────
   // CASO 1: create() exitoso (zapato existe y está activo)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería registrar un nuevo talle y stock correctamente si el zapato existe y está activo', async () => {
+  it('debería registrar un nuevo talle correctamente con stock inicial 0 si el zapato existe y está activo', async () => {
     const createDto: CreateStockDto = {
       id_modelo: 1,
       talle: 42.5,
-      stock_actual: 15,
     };
 
     const zapatoActivo = {
@@ -70,7 +69,7 @@ describe('StockService (Unit Tests)', () => {
       id_inventario: 1,
       id_modelo: 1,
       talle: 42.5,
-      stock_actual: 15,
+      stock_actual: 0,
     };
 
     mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(zapatoActivo);
@@ -84,7 +83,11 @@ describe('StockService (Unit Tests)', () => {
     });
     expect(mockPrismaService.inventario_talles.create).toHaveBeenCalledTimes(1);
     expect(mockPrismaService.inventario_talles.create).toHaveBeenCalledWith({
-      data: createDto,
+      data: {
+        id_modelo: createDto.id_modelo,
+        talle: createDto.talle,
+        stock_actual: 0,
+      },
     });
   });
 
@@ -95,7 +98,6 @@ describe('StockService (Unit Tests)', () => {
     const createDto: CreateStockDto = {
       id_modelo: 999,
       talle: 40,
-      stock_actual: 5,
     };
 
     mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(null);
@@ -114,7 +116,6 @@ describe('StockService (Unit Tests)', () => {
     const createDto: CreateStockDto = {
       id_modelo: 1,
       talle: 40,
-      stock_actual: 10,
     };
 
     const zapatoInactivo = {
@@ -139,7 +140,6 @@ describe('StockService (Unit Tests)', () => {
     const createDto: CreateStockDto = {
       id_modelo: 1,
       talle: 42.5,
-      stock_actual: 10,
     };
 
     const zapatoActivo = {
@@ -173,7 +173,6 @@ describe('StockService (Unit Tests)', () => {
     const createDto: CreateStockDto = {
       id_modelo: 999,
       talle: 40,
-      stock_actual: 5,
     };
 
     const zapatoActivo = {

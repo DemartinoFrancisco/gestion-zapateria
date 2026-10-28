@@ -7,6 +7,10 @@ export default function Marcas() {
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
 
+  // Paginación
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+
   // Buscador en tiempo real
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -42,13 +46,14 @@ export default function Marcas() {
     },
   });
 
-  // GET /marcas: Obtener listado de marcas
-  const fetchMarcas = useCallback(async () => {
+  // GET /marcas: Obtener listado de marcas con paginación
+  const fetchMarcas = useCallback(async (page = 1) => {
     try {
       setLoading(true);
       setFetchError(null);
-      const response = await api.get('/marcas');
-      setMarcas(response.data);
+      const response = await api.get(`/marcas?page=${page}&limit=10`);
+      setMarcas(response.data?.data || []);
+      setTotalPages(response.data?.meta?.lastPage || 1);
     } catch (err) {
       console.error('Error al cargar las marcas', err);
       setFetchError('No se pudo conectar con el servidor para obtener las marcas.');
@@ -62,9 +67,10 @@ export default function Marcas() {
 
     async function loadInitial() {
       try {
-        const response = await api.get('/marcas');
+        const response = await api.get('/marcas?page=1&limit=10');
         if (!isCancelled) {
-          setMarcas(response.data);
+          setMarcas(response.data?.data || []);
+          setTotalPages(response.data?.meta?.lastPage || 1);
           setFetchError(null);
         }
       } catch (err) {
@@ -86,6 +92,17 @@ export default function Marcas() {
     };
   }, []);
 
+  const handlePageChange = (newPage) => {
+    setCurrentPage(newPage);
+    fetchMarcas(newPage);
+  };
+
+  const handlePrevPage = () => {
+    if (currentPage > 1) {
+      handlePageChange(currentPage - 1);
+    }
+  };
+
   // Filtrado reactivo en memoria por Nombre o por ID
   const filteredMarcas = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -97,6 +114,37 @@ export default function Marcas() {
       return matchName || matchId;
     });
   }, [marcas, searchTerm]);
+
+  // Si hay búsqueda, las páginas se calculan sobre los resultados filtrados.
+  // Si no hay búsqueda, se usa el totalPages del backend.
+  const effectiveTotalPages = useMemo(() => {
+    if (searchTerm.trim()) {
+      return Math.ceil(filteredMarcas.length / 10) || 1;
+    }
+    return totalPages;
+  }, [searchTerm, filteredMarcas.length, totalPages]);
+
+  const handleNextPage = () => {
+    if (currentPage < effectiveTotalPages && filteredMarcas.length >= 10) {
+      handlePageChange(currentPage + 1);
+    }
+  };
+
+  // Manejador de cambio en el buscador: si no estamos en la página 1, se vuelve a la página 1
+  const handleSearchChange = (value) => {
+    setSearchTerm(value);
+    if (currentPage !== 1) {
+      handlePageChange(1);
+    }
+  };
+
+  // Limpiar filtro de búsqueda: limpia el texto y retorna a la página 1
+  const handleClearSearch = () => {
+    setSearchTerm('');
+    if (currentPage !== 1) {
+      handlePageChange(1);
+    }
+  };
 
   // Abrir Modal Crear
   const handleOpenCreate = () => {
@@ -130,9 +178,9 @@ export default function Marcas() {
 
     try {
       if (modalMode === 'create') {
-        const response = await api.post('/marcas', { nombre_marca: cleanNombre });
-        setMarcas((prev) => [...prev, response.data]);
+        await api.post('/marcas', { nombre_marca: cleanNombre });
         showToast(`Marca "${cleanNombre}" creada exitosamente.`, 'success');
+        fetchMarcas(currentPage);
       } else if (modalMode === 'edit') {
         const response = await api.patch(`/marcas/${selectedMarca.id_marca}`, {
           nombre_marca: cleanNombre,
@@ -165,12 +213,16 @@ export default function Marcas() {
       confirmText: 'Sí, eliminar marca',
       confirmClass: 'bg-red-600 hover:bg-red-700',
       action: async () => {
+        setConfirmModal(null);
         try {
           setIsActionLoading(true);
           await api.delete(`/marcas/${marca.id_marca}`);
-          setMarcas((prev) => prev.filter((m) => m.id_marca !== marca.id_marca));
           showToast(`Marca "${marca.nombre_marca}" eliminada exitosamente.`, 'success');
-          setConfirmModal(null);
+          if (marcas.length === 1 && currentPage > 1) {
+            handlePageChange(currentPage - 1);
+          } else {
+            fetchMarcas(currentPage);
+          }
         } catch (err) {
           console.error('Error al eliminar marca:', err);
           const msg = err.response?.data?.message || 'No se pudo eliminar la marca.';
@@ -195,6 +247,7 @@ export default function Marcas() {
       confirmText: 'Sí, inactivar zapatos',
       confirmClass: 'bg-amber-600 hover:bg-amber-700',
       action: async () => {
+        setConfirmModal(null);
         try {
           setIsActionLoading(true);
           const response = await api.patch(`/marcas/${marca.id_marca}/inactivar-zapatos`);
@@ -203,7 +256,6 @@ export default function Marcas() {
             `Zapatos de "${marca.nombre_marca}" inactivados. Modelos ocultados del catálogo: ${count}.`,
             'success'
           );
-          setConfirmModal(null);
         } catch (err) {
           console.error('Error al inactivar zapatos:', err);
           const msg = err.response?.data?.message || 'Error al inactivar zapatos.';
@@ -226,6 +278,7 @@ export default function Marcas() {
       confirmText: 'Sí, reactivar zapatos',
       confirmClass: 'bg-emerald-600 hover:bg-emerald-700',
       action: async () => {
+        setConfirmModal(null);
         try {
           setIsActionLoading(true);
           const response = await api.patch(`/marcas/${marca.id_marca}/activar-zapatos`);
@@ -234,7 +287,6 @@ export default function Marcas() {
             `Zapatos de "${marca.nombre_marca}" reactivados. Modelos restaurados en catálogo: ${count}.`,
             'success'
           );
-          setConfirmModal(null);
         } catch (err) {
           console.error('Error al reactivar zapatos:', err);
           const msg = err.response?.data?.message || 'Error al reactivar zapatos.';
@@ -301,13 +353,13 @@ export default function Marcas() {
           <input
             type="text"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Buscar marca por nombre o por ID..."
             className="w-full pl-10 pr-9 py-2 text-sm bg-gray-50 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
           />
           {searchTerm && (
             <button
-              onClick={() => setSearchTerm('')}
+              onClick={handleClearSearch}
               className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 cursor-pointer"
               title="Limpiar búsqueda"
             >
@@ -331,7 +383,7 @@ export default function Marcas() {
             <span>{fetchError}</span>
           </div>
           <button
-            onClick={fetchMarcas}
+            onClick={() => fetchMarcas(currentPage)}
             className="text-sm font-medium text-red-700 hover:text-red-900 underline cursor-pointer"
           >
             Reintentar
@@ -376,7 +428,7 @@ export default function Marcas() {
                       <>
                         <p className="font-medium text-gray-700">No se encontraron marcas para "{searchTerm}".</p>
                         <button
-                          onClick={() => setSearchTerm('')}
+                          onClick={handleClearSearch}
                           className="text-xs text-blue-600 hover:underline cursor-pointer"
                         >
                           Limpiar filtro de búsqueda
@@ -458,6 +510,38 @@ export default function Marcas() {
             )}
           </tbody>
         </table>
+
+        {/* Controles de Paginación */}
+        <div className="flex flex-col sm:flex-row items-center justify-between px-6 py-4 bg-gray-50 border-t border-gray-200 gap-3">
+          <button
+            type="button"
+            onClick={handlePrevPage}
+            disabled={currentPage <= 1 || loading}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
+            </svg>
+            <span>Anterior</span>
+          </button>
+
+          <span className="text-sm font-medium text-gray-600">
+            Página <span className="font-semibold text-gray-800">{currentPage}</span> de{' '}
+            <span className="font-semibold text-gray-800">{effectiveTotalPages}</span>
+          </span>
+
+          <button
+            type="button"
+            onClick={handleNextPage}
+            disabled={currentPage >= effectiveTotalPages || filteredMarcas.length < 10 || loading}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
+          >
+            <span>Siguiente</span>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* MODAL: Crear / Editar Marca (react-hook-form) */}
@@ -513,7 +597,7 @@ export default function Marcas() {
                   htmlFor="nombre_marca"
                   className="block text-sm font-semibold text-gray-700 mb-2"
                 >
-                  Nombre de la Marca <span className="text-red-500">*</span>
+                  Nombre de la marca <span className="text-red-500">*</span>
                 </label>
                 <input
                   id="nombre_marca"

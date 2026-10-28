@@ -6,6 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { CreateCategoriaDto } from './dto/create-categoria.dto.js';
 import { UpdateCategoriaDto } from './dto/update-categoria.dto.js';
+import { PaginacionDto } from '../common/dto/paginacion.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
@@ -35,10 +36,30 @@ export class CategoriasService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Obtener todas las categorías registradas
+  // Obtener todas las categorías registradas con paginación
   // ───────────────────────────────────────────────────────────────────────────
-  async findAll() {
-    return this.prisma.categorias.findMany();
+  async findAll(paginacionDto: PaginacionDto = new PaginacionDto()) {
+    const { page = 1, limit = 20 } = paginacionDto;
+    const skip = (page - 1) * limit;
+
+    const [total, data] = await Promise.all([
+      this.prisma.categorias.count(),
+      this.prisma.categorias.findMany({
+        skip,
+        take: limit,
+      }),
+    ]);
+
+    const lastPage = Math.ceil(total / limit) || 1;
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        lastPage,
+      },
+    };
   }
 
   // ───────────────────────────────────────────────────────────────────────────

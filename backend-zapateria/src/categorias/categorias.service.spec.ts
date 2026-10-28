@@ -12,6 +12,7 @@ const mockPrismaService = {
     findUnique: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+    count: vi.fn(),
   },
   modelos_zapatos: {
     updateMany: vi.fn(),
@@ -181,6 +182,36 @@ describe('CategoriasService (Unit Tests)', () => {
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
       where: { id_categoria: idCategoria },
       data: { categoria_activa: true },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 7: findAll() con paginación
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería retornar las categorías paginadas junto con los metadatos correspondientes', async () => {
+    const mockCategorias = [
+      { id_categoria: 1, nombre_categoria: 'Botas' },
+      { id_categoria: 2, nombre_categoria: 'Zapatillas' },
+    ];
+
+    mockPrismaService.categorias.count.mockResolvedValue(15);
+    mockPrismaService.categorias.findMany.mockResolvedValue(mockCategorias);
+
+    const resultado = await service.findAll({ page: 1, limit: 10 });
+
+    expect(resultado).toEqual({
+      data: mockCategorias,
+      meta: {
+        total: 15,
+        page: 1,
+        lastPage: 2,
+      },
+    });
+
+    expect(mockPrismaService.categorias.count).toHaveBeenCalledTimes(1);
+    expect(mockPrismaService.categorias.findMany).toHaveBeenCalledWith({
+      skip: 0,
+      take: 10,
     });
   });
 });

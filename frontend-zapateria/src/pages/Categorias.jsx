@@ -7,6 +7,10 @@ export default function Categorias() {
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
 
+  // Paginación
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+
   const [searchTerm, setSearchTerm] = useState('');
 
   // Modal para Crear / Editar Categoría (react-hook-form)
@@ -39,13 +43,14 @@ export default function Categorias() {
     },
   });
 
-  // GET /categorias: Obtener listado de categorías
-  const fetchCategorias = useCallback(async () => {
+  // GET /categorias: Obtener listado de categorías con paginación
+  const fetchCategorias = useCallback(async (page = 1) => {
     try {
       setLoading(true);
       setFetchError(null);
-      const response = await api.get('/categorias');
-      setCategorias(response.data);
+      const response = await api.get(`/categorias?page=${page}&limit=10`);
+      setCategorias(response.data?.data || []);
+      setTotalPages(response.data?.meta?.lastPage || 1);
     } catch (err) {
       console.error('Error al cargar las categorías', err);
       setFetchError('No se pudo conectar con el servidor para obtener las categorías.');
@@ -59,9 +64,10 @@ export default function Categorias() {
 
     async function loadInitial() {
       try {
-        const response = await api.get('/categorias');
+        const response = await api.get('/categorias?page=1&limit=10');
         if (!isCancelled) {
-          setCategorias(response.data);
+          setCategorias(response.data?.data || []);
+          setTotalPages(response.data?.meta?.lastPage || 1);
           setFetchError(null);
         }
       } catch (err) {
@@ -83,6 +89,17 @@ export default function Categorias() {
     };
   }, []);
 
+  const handlePageChange = (newPage) => {
+    setCurrentPage(newPage);
+    fetchCategorias(newPage);
+  };
+
+  const handlePrevPage = () => {
+    if (currentPage > 1) {
+      handlePageChange(currentPage - 1);
+    }
+  };
+
   // Filtrado por Nombre o por ID
   const filteredCategorias = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -94,6 +111,37 @@ export default function Categorias() {
       return matchName || matchId;
     });
   }, [categorias, searchTerm]);
+
+  // Si hay búsqueda, las páginas se calculan sobre los resultados filtrados.
+  // Si no hay búsqueda, se usa el totalPages del backend.
+  const effectiveTotalPages = useMemo(() => {
+    if (searchTerm.trim()) {
+      return Math.ceil(filteredCategorias.length / 10) || 1;
+    }
+    return totalPages;
+  }, [searchTerm, filteredCategorias.length, totalPages]);
+
+  const handleNextPage = () => {
+    if (currentPage < effectiveTotalPages && filteredCategorias.length >= 10) {
+      handlePageChange(currentPage + 1);
+    }
+  };
+
+  // Manejador de cambio en el buscador: si no estamos en la página 1, se vuelve a la página 1
+  const handleSearchChange = (value) => {
+    setSearchTerm(value);
+    if (currentPage !== 1) {
+      handlePageChange(1);
+    }
+  };
+
+  // Limpiar filtro de búsqueda: limpia el texto y retorna a la página 1
+  const handleClearSearch = () => {
+    setSearchTerm('');
+    if (currentPage !== 1) {
+      handlePageChange(1);
+    }
+  };
 
   // Abrir Modal Crear
   const handleOpenCreate = () => {
@@ -127,9 +175,9 @@ export default function Categorias() {
 
     try {
       if (modalMode === 'create') {
-        const response = await api.post('/categorias', { nombre_categoria: cleanNombre });
-        setCategorias((prev) => [...prev, response.data]);
+        await api.post('/categorias', { nombre_categoria: cleanNombre });
         showToast(`Categoría "${cleanNombre}" creada exitosamente.`, 'success');
+        fetchCategorias(currentPage);
       } else if (modalMode === 'edit') {
         const response = await api.patch(`/categorias/${selectedCategoria.id_categoria}`, {
           nombre_categoria: cleanNombre,
@@ -162,12 +210,16 @@ export default function Categorias() {
       confirmText: 'Sí, eliminar categoría',
       confirmClass: 'bg-red-600 hover:bg-red-700',
       action: async () => {
+        setConfirmModal(null);
         try {
           setIsActionLoading(true);
           await api.delete(`/categorias/${categoria.id_categoria}`);
-          setCategorias((prev) => prev.filter((c) => c.id_categoria !== categoria.id_categoria));
           showToast(`Categoría "${categoria.nombre_categoria}" eliminada exitosamente.`, 'success');
-          setConfirmModal(null);
+          if (categorias.length === 1 && currentPage > 1) {
+            handlePageChange(currentPage - 1);
+          } else {
+            fetchCategorias(currentPage);
+          }
         } catch (err) {
           console.error('Error al eliminar categoría:', err);
           const msg = err.response?.data?.message || 'No se pudo eliminar la categoría.';
@@ -192,6 +244,7 @@ export default function Categorias() {
       confirmText: 'Sí, inactivar zapatos',
       confirmClass: 'bg-amber-600 hover:bg-amber-700',
       action: async () => {
+        setConfirmModal(null);
         try {
           setIsActionLoading(true);
           const response = await api.patch(
@@ -202,7 +255,6 @@ export default function Categorias() {
             `Zapatos de "${categoria.nombre_categoria}" inactivados. Modelos ocultados del catálogo: ${count}.`,
             'success'
           );
-          setConfirmModal(null);
         } catch (err) {
           console.error('Error al inactivar zapatos de la categoría:', err);
           const msg =
@@ -227,6 +279,7 @@ export default function Categorias() {
       confirmText: 'Sí, reactivar zapatos',
       confirmClass: 'bg-emerald-600 hover:bg-emerald-700',
       action: async () => {
+        setConfirmModal(null);
         try {
           setIsActionLoading(true);
           const response = await api.patch(
@@ -237,7 +290,6 @@ export default function Categorias() {
             `Zapatos de "${categoria.nombre_categoria}" reactivados. Modelos restaurados en catálogo: ${count}.`,
             'success'
           );
-          setConfirmModal(null);
         } catch (err) {
           console.error('Error al reactivar zapatos de la categoría:', err);
           const msg =
@@ -307,13 +359,13 @@ export default function Categorias() {
           <input
             type="text"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Buscar categoría por nombre o por ID..."
             className="w-full pl-10 pr-9 py-2 text-sm bg-gray-50 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
           />
           {searchTerm && (
             <button
-              onClick={() => setSearchTerm('')}
+              onClick={handleClearSearch}
               className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 cursor-pointer"
               title="Limpiar búsqueda"
             >
@@ -337,7 +389,7 @@ export default function Categorias() {
             <span>{fetchError}</span>
           </div>
           <button
-            onClick={fetchCategorias}
+            onClick={() => fetchCategorias(currentPage)}
             className="text-sm font-medium text-red-700 hover:text-red-900 underline cursor-pointer"
           >
             Reintentar
@@ -382,7 +434,7 @@ export default function Categorias() {
                       <>
                         <p className="font-medium text-gray-700">No se encontraron categorías para "{searchTerm}".</p>
                         <button
-                          onClick={() => setSearchTerm('')}
+                          onClick={handleClearSearch}
                           className="text-xs text-blue-600 hover:underline cursor-pointer"
                         >
                           Limpiar filtro de búsqueda
@@ -464,6 +516,38 @@ export default function Categorias() {
             )}
           </tbody>
         </table>
+
+        {/* Controles de Paginación */}
+        <div className="flex flex-col sm:flex-row items-center justify-between px-6 py-4 bg-gray-50 border-t border-gray-200 gap-3">
+          <button
+            type="button"
+            onClick={handlePrevPage}
+            disabled={currentPage <= 1 || loading}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
+            </svg>
+            <span>Anterior</span>
+          </button>
+
+          <span className="text-sm font-medium text-gray-600">
+            Página <span className="font-semibold text-gray-800">{currentPage}</span> de{' '}
+            <span className="font-semibold text-gray-800">{effectiveTotalPages}</span>
+          </span>
+
+          <button
+            type="button"
+            onClick={handleNextPage}
+            disabled={currentPage >= effectiveTotalPages || filteredCategorias.length < 10 || loading}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
+          >
+            <span>Siguiente</span>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* MODAL: Crear / Editar Categoría (react-hook-form) */}
@@ -519,7 +603,7 @@ export default function Categorias() {
                   htmlFor="nombre_categoria"
                   className="block text-sm font-semibold text-gray-700 mb-2"
                 >
-                  Nombre de la Categoría <span className="text-red-500">*</span>
+                  Nombre de la categoría <span className="text-red-500">*</span>
                 </label>
                 <input
                   id="nombre_categoria"

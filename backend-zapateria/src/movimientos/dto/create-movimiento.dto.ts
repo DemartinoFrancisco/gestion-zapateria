@@ -36,9 +36,10 @@ export class CreateMovimientoDto {
   @ApiPropertyOptional({
     description: 'Observación o motivo del movimiento de stock',
     example: 'Ingreso por reposición de stock del proveedor',
+    maxLength: 50,
   })
   @IsOptional()
   @IsString({ message: 'La observación debe ser una cadena de texto' })
-  @MaxLength(255, { message: 'La observación no puede tener más de 255 caracteres' })
+  @MaxLength(50, { message: 'La observación no puede tener más de 50 caracteres' })
   observacion?: string;
 }

@@ -6,11 +6,13 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
   ParseIntPipe,
 } from '@nestjs/common';
 import { CategoriasService } from './categorias.service.js';
 import { CreateCategoriaDto } from './dto/create-categoria.dto.js';
 import { UpdateCategoriaDto } from './dto/update-categoria.dto.js';
+import { PaginacionDto } from '../common/dto/paginacion.dto.js';
 import {
   DocCategorias,
   DocCrearCategoria,
@@ -35,8 +37,8 @@ export class CategoriasController {
 
   @Get()
   @DocListarCategorias()
-  findAll() {
-    return this.categoriasService.findAll();
+  findAll(@Query() paginacionDto: PaginacionDto) {
+    return this.categoriasService.findAll(paginacionDto);
   }
 
   @Get(':id')

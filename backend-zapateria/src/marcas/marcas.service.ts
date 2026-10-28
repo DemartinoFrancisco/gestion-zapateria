@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, ConflictException } from '@nestjs/common
 import { Prisma } from '@prisma/client';
 import { CreateMarcaDto } from './dto/create-marca.dto.js';
 import { UpdateMarcaDto } from './dto/update-marca.dto.js';
+import { PaginacionDto } from '../common/dto/paginacion.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
@@ -27,10 +28,30 @@ export class MarcasService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Obtener todas las marcas registradas
+  // Obtener todas las marcas registradas con paginación
   // ───────────────────────────────────────────────────────────────────────────
-  async findAll() {
-    return this.prisma.marcas.findMany();
+  async findAll(paginacionDto: PaginacionDto = new PaginacionDto()) {
+    const { page = 1, limit = 20 } = paginacionDto;
+    const skip = (page - 1) * limit;
+
+    const [total, data] = await Promise.all([
+      this.prisma.marcas.count(),
+      this.prisma.marcas.findMany({
+        skip,
+        take: limit,
+      }),
+    ]);
+
+    const lastPage = Math.ceil(total / limit) || 1;
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        lastPage,
+      },
+    };
   }
 
   // ───────────────────────────────────────────────────────────────────────────

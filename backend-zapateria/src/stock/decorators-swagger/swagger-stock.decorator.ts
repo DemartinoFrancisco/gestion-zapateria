@@ -10,16 +10,18 @@ export function DocStock() {
 export function DocCrearStock() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Registrar un talle y stock para un modelo de zapato',
+      summary: 'Registrar un talle para un modelo de zapato (inicializado con stock 0)',
+      description:
+        'Abre el registro de un nuevo talle en inventario para un modelo de zapato. El talle se inicializa obligatoriamente con stock_actual en 0; cualquier ingreso físico posterior debe registrarse a través del módulo de Movimientos.',
     }),
     ApiResponse({
       status: 201,
-      description: 'Registro de stock creado con éxito',
+      description: 'Talle registrado en inventario con éxito (stock inicial: 0)',
     }),
     ApiResponse({
       status: 400,
       description:
-        'No se pueden registrar nuevos talles en un modelo inactivo',
+        'No se pueden registrar nuevos talles en un modelo inactivo o datos inválidos',
     }),
     ApiResponse({
       status: 404,

@@ -15,6 +15,7 @@ const mockPrismaService = {
     findUnique: vi.fn(),
     update:     vi.fn(),
     delete:     vi.fn(),
+    count:      vi.fn(),
   },
   modelos_zapatos: {
     updateMany: vi.fn(),
@@ -169,6 +170,36 @@ describe('MarcasService (Unit Tests)', () => {
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
       where: { id_marca: idMarca },
       data: { marca_activa: true },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 7: findAll() con paginación
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería retornar las marcas paginadas junto con los metadatos correspondientes', async () => {
+    const mockMarcas = [
+      { id_marca: 1, nombre_marca: 'Nike' },
+      { id_marca: 2, nombre_marca: 'Adidas' },
+    ];
+
+    mockPrismaService.marcas.count.mockResolvedValue(25);
+    mockPrismaService.marcas.findMany.mockResolvedValue(mockMarcas);
+
+    const resultado = await service.findAll({ page: 2, limit: 10 });
+
+    expect(resultado).toEqual({
+      data: mockMarcas,
+      meta: {
+        total: 25,
+        page: 2,
+        lastPage: 3,
+      },
+    });
+
+    expect(mockPrismaService.marcas.count).toHaveBeenCalledTimes(1);
+    expect(mockPrismaService.marcas.findMany).toHaveBeenCalledWith({
+      skip: 10,
+      take: 10,
     });
   });
 });

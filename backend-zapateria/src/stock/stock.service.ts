@@ -39,7 +39,11 @@ export class StockService {
 
     try {
       return await this.prisma.inventario_talles.create({
-        data: createStockDto,
+        data: {
+          id_modelo: createStockDto.id_modelo,
+          talle: createStockDto.talle,
+          stock_actual: 0,
+        },
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {

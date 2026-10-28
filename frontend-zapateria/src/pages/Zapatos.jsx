@@ -1,40 +1,90 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import api from '../api/axiosConfig';
 
-// Componente de buscador desplegable (con filtro que se va actualizando en tiempo real)
-function SearchableSelect({
+// ─────────────────────────────────────────────────────────────────────────────
+// Componente: SearchableAutocompleteInput
+// Input de texto con autocompletado en tiempo real,
+// limita las sugerencias desplegables a un máximo de 3 resultados
+// ─────────────────────────────────────────────────────────────────────────────
+function SearchableAutocompleteInput({
   label,
-  required,
-  options = [],
+  required = false,
+  endpoint, // Endpoint a consultar en el backend (ej: '/marcas' o '/categorias')
+  idField = 'id', // Campo de ID en el objeto recibido (ej: 'id_marca' o 'id_categoria')
+  nameField = 'name', // Campo de nombre visible en el objeto (ej: 'nombre_marca' o 'nombre_categoria')
+  idValue = '',
+  textValue = '',
   value,
   onChange,
+  onSelect,
+  onTextChange,
   placeholder = 'Buscar...',
-  error,
+  emptyMessage = 'No se encontraron resultados para',
+  error = null,
   disabled = false,
-  emptyMessage = 'No hay opciones disponibles',
   optionalLabel = null,
+  initialOptions = [],
+  maxSuggestions = 3,
+  size = 'md', // 'sm' para barra de filtros, 'md' para modales
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const containerRef = useRef(null);
+  const debounceTimerRef = useRef(null);
+  const abortControllerRef = useRef(null);
 
-  // Encontrar la opción actualmente seleccionada a partir del ID (value)
-  const selectedOption = useMemo(() => {
-    if (value === '' || value === null || value === undefined) return null;
-    return options.find((opt) => String(opt.id) === String(value)) || null;
-  }, [options, value]);
+  // Valor de ID actual (soporta tanto idValue como value)
+  const currentId = value !== undefined && value !== '' ? value : idValue;
 
-  // Si el buscador está abierto y el usuario escribió algo que no coincide exactamente con el seleccionado, filtramos
-  const filteredOptions = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term || (selectedOption && term === selectedOption.name.toLowerCase())) {
-      return options;
-    }
-    return options.filter((opt) => opt.name.toLowerCase().includes(term));
-  }, [options, query, selectedOption]);
+  // Consulta al backend y filtra hasta un máximo de 3 sugerencias
+  const fetchSuggestions = useCallback(
+    async (queryText) => {
+      if (!endpoint) return;
 
-  // Manejar clic fuera para cerrar el menú desplegable
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      abortControllerRef.current = new AbortController();
+
+      setLoadingSuggestions(true);
+      try {
+        const res = await api.get(endpoint, {
+          params: { limit: 100 },
+          signal: abortControllerRef.current.signal,
+        });
+
+        const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
+        const term = (queryText || '').trim().toLowerCase();
+
+        const filtered = term
+          ? list.filter((item) => {
+              const nameVal = item[nameField] ? String(item[nameField]).toLowerCase() : '';
+              const idVal = item[idField] !== undefined ? String(item[idField]) : '';
+              return nameVal.includes(term) || idVal.includes(term);
+            })
+          : list;
+
+        // Limitar a un máximo de 3 resultados
+        const top3 = filtered.slice(0, maxSuggestions).map((item) => ({
+          id: item[idField],
+          name: item[nameField],
+        }));
+
+        setSuggestions(top3);
+      } catch (err) {
+        if (err.name !== 'CanceledError' && err.code !== 'ERR_CANCELED') {
+          console.error(`Error al consultar ${endpoint}:`, err);
+        }
+      } finally {
+        setLoadingSuggestions(false);
+      }
+    },
+    [endpoint, idField, nameField, maxSuggestions]
+  );
+
+  // Manejo de clic fuera del componente para cerrar el menú desplegable
   useEffect(() => {
     function handleClickOutside(event) {
       if (containerRef.current && !containerRef.current.contains(event.target)) {
@@ -45,66 +95,132 @@ function SearchableSelect({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleSelect = (option) => {
-    onChange(option.id);
-    setQuery(option.name);
+  // Limpiar temporizadores y peticiones pendientes al desmontar
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, []);
+
+  // Sincronizar nombre si llega un ID numérico pero el texto visible está vacío (ej: carga inicial o edición)
+  useEffect(() => {
+    if (currentId && !textValue && initialOptions.length > 0) {
+      const match = initialOptions.find((opt) => String(opt.id) === String(currentId));
+      if (match && onTextChange) {
+        onTextChange(match.name);
+      }
+    }
+  }, [currentId, textValue, initialOptions, onTextChange]);
+
+  const handleInputChange = (e) => {
+    const val = e.target.value;
+    if (onTextChange) onTextChange(val);
+    setIsOpen(true);
+
+    // Si el usuario modifica el texto, invalidamos el ID anterior para evitar envíos inconsistentes
+    if (currentId) {
+      if (onSelect) onSelect({ id: '', name: val });
+      if (onChange) onChange('');
+    }
+
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+
+    // Consulta al backend en tiempo real
+    debounceTimerRef.current = setTimeout(() => {
+      fetchSuggestions(val);
+    }, 150);
+  };
+
+  const handleFocus = () => {
+    setIsOpen(true);
+    fetchSuggestions(textValue);
+  };
+
+  const handleToggle = () => {
+    if (disabled) return;
+    const nextState = !isOpen;
+    setIsOpen(nextState);
+    if (nextState) {
+      fetchSuggestions(textValue);
+    }
+  };
+
+  const handleSelectOption = (opt) => {
+    if (opt && opt.id !== undefined && opt.id !== '') {
+      const numId = Number(opt.id);
+      if (onSelect) onSelect({ id: numId, name: opt.name });
+      if (onChange) onChange(numId);
+      if (onTextChange) onTextChange(opt.name);
+    } else {
+      if (onSelect) onSelect({ id: '', name: '' });
+      if (onChange) onChange('');
+      if (onTextChange) onTextChange('');
+    }
     setIsOpen(false);
   };
 
   const handleClear = (e) => {
     e.stopPropagation();
-    onChange('');
-    setQuery('');
+    if (onSelect) onSelect({ id: '', name: '' });
+    if (onChange) onChange('');
+    if (onTextChange) onTextChange('');
     setIsOpen(false);
   };
 
-  // Valor a mostrar: cuando está abierto muestra lo que escribe, cuando está cerrado muestra la opción seleccionada
-  const displayValue = isOpen ? query : selectedOption ? selectedOption.name : '';
+  const isSmall = size === 'sm';
 
   return (
     <div className="relative" ref={containerRef}>
-      <label className="block text-sm font-semibold text-gray-700 mb-1">
-        {label} {required && <span className="text-red-500">*</span>}
-      </label>
+      {label && (
+        <label
+          className={`block font-semibold text-gray-700 mb-1 ${
+            isSmall ? 'text-xs text-gray-600' : 'text-sm'
+          }`}
+        >
+          {label} {required && <span className="text-red-500">*</span>}
+        </label>
+      )}
 
       <div className="relative">
         <input
           type="text"
+          autoComplete="off"
           disabled={disabled}
-          value={displayValue}
+          value={textValue}
           placeholder={placeholder}
-          onFocus={(e) => {
-            setIsOpen(true);
-            setQuery(selectedOption ? selectedOption.name : '');
-            e.target.select();
-          }}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setIsOpen(true);
-            if (e.target.value.trim() === '') {
-              onChange('');
-            }
-          }}
+          onFocus={handleFocus}
+          onChange={handleInputChange}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               setIsOpen(false);
             }
           }}
-          className={`w-full pl-3.5 pr-16 py-2.5 border rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 transition bg-white ${
+          className={`w-full ${
+            isSmall
+              ? 'px-3 py-1.5 pr-14 text-xs bg-gray-50'
+              : 'pl-3.5 pr-16 py-2.5 text-sm bg-white'
+          } border rounded-lg text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 transition ${
             error
               ? 'border-red-500 focus:ring-red-200'
               : 'border-gray-300 focus:ring-blue-200 focus:border-blue-600'
-          } ${disabled ? 'opacity-60 cursor-not-allowed bg-gray-50' : 'cursor-text'}`}
+          } ${disabled ? 'opacity-60 cursor-not-allowed bg-gray-50' : 'cursor-text focus:bg-white'}`}
         />
 
-        {/* Botones a la derecha: Limpiar y Flecha */}
-        <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center gap-1">
-          {selectedOption && !disabled && (
+        {/* Botones de acción: Limpiar y Flecha Desplegable */}
+        <div
+          className={`absolute inset-y-0 right-0 ${
+            isSmall ? 'pr-2' : 'pr-2.5'
+          } flex items-center gap-1`}
+        >
+          {textValue && !disabled && (
             <button
               type="button"
               onClick={handleClear}
               className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100 cursor-pointer transition"
-              title="Limpiar selección"
+              title="Limpiar"
             >
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
@@ -115,9 +231,10 @@ function SearchableSelect({
           <button
             type="button"
             disabled={disabled}
-            onClick={() => setIsOpen((prev) => !prev)}
+            onClick={handleToggle}
             className="text-gray-400 hover:text-gray-600 p-1 cursor-pointer transition"
             tabIndex={-1}
+            title={isOpen ? 'Cerrar sugerencias' : 'Ver sugerencias'}
           >
             <svg
               className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
@@ -131,56 +248,53 @@ function SearchableSelect({
         </div>
       </div>
 
-      {/* Menú Desplegable con opciones que se van acortando en tiempo real */}
+      {/* Menú Desplegable con un MÁXIMO de 3 sugerencias consultadas al backend */}
       {isOpen && !disabled && (
         <div className="absolute z-50 mt-1 w-full bg-white rounded-lg shadow-xl border border-gray-200 max-h-56 overflow-y-auto py-1">
-          {/* Opción de deselección / Todos cuando el campo es opcional */}
-          {!required && optionalLabel && (
+          {/* Opción de deselección / Todos cuando es opcional */}
+          {optionalLabel && (currentId || textValue) && (
             <div
-              onClick={() => handleSelect({ id: '', name: '' })}
-              className={`px-3.5 py-2 text-sm cursor-pointer flex items-center justify-between border-b border-gray-100 transition-colors ${
-                !value
-                  ? 'bg-blue-50 text-blue-700 font-semibold'
-                  : 'text-gray-500 hover:bg-gray-100'
-              }`}
+              onClick={() => handleSelectOption(null)}
+              className="px-3.5 py-1.5 text-xs cursor-pointer text-gray-500 hover:bg-gray-100 border-b border-gray-100 flex items-center justify-between transition-colors italic"
             >
-              <span className="italic">{optionalLabel}</span>
-              {!value && (
-                <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                </svg>
-              )}
+              <span>{optionalLabel}</span>
+              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
             </div>
           )}
 
-          {options.length === 0 ? (
-            <div className="px-4 py-3 text-xs text-gray-500 text-center italic">
-              {emptyMessage}
+          {loadingSuggestions ? (
+            <div className="px-4 py-3 text-xs text-gray-500 text-center italic flex items-center justify-center gap-2">
+              <div className="w-3.5 h-3.5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+              <span>Consultando sugerencias...</span>
             </div>
-          ) : filteredOptions.length === 0 ? (
+          ) : suggestions.length === 0 ? (
             <div className="px-4 py-3 text-xs text-gray-500 text-center italic">
-              No se encontraron resultados para "{query}"
+              {emptyMessage} "{textValue}"
             </div>
           ) : (
-            filteredOptions.map((opt) => {
-              const isSelected = String(opt.id) === String(value);
+            suggestions.map((opt) => {
+              const isSelected =
+                (currentId && String(opt.id) === String(currentId)) ||
+                (textValue && opt.name.toLowerCase() === textValue.trim().toLowerCase());
               return (
                 <div
                   key={opt.id}
-                  onClick={() => handleSelect(opt)}
-                  className={`px-3.5 py-2 text-sm cursor-pointer flex items-center justify-between transition-colors ${
+                  onClick={() => handleSelectOption(opt)}
+                  className={`px-3.5 py-2 text-xs cursor-pointer flex items-center justify-between transition-colors ${
                     isSelected
                       ? 'bg-blue-50 text-blue-700 font-semibold'
                       : 'text-gray-700 hover:bg-gray-100'
                   }`}
                 >
-                  <span className="truncate">{opt.name}</span>
+                  <span className="truncate font-medium">{opt.name}</span>
                   <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                    <span className="text-xs text-gray-400 font-mono">
+                    <span className="text-[11px] text-gray-400 font-mono">
                       (ID: {opt.id})
                     </span>
                     {isSelected && (
-                      <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg className="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
                       </svg>
                     )}
@@ -298,16 +412,22 @@ export default function Zapatos() {
   const selectedAjusteIdMarca = useWatch({ control: controlAjuste, name: 'id_marca' });
   const selectedAjusteIdCategoria = useWatch({ control: controlAjuste, name: 'id_categoria' });
 
+  // Texto visible en los inputs con autocompletado de los modales
+  const [modalMarcaText, setModalMarcaText] = useState('');
+  const [modalCategoriaText, setModalCategoriaText] = useState('');
+  const [ajusteMarcaText, setAjusteMarcaText] = useState('');
+  const [ajusteCategoriaText, setAjusteCategoriaText] = useState('');
+
   // Cargar listas de Marcas y Categorías para los selects
   const fetchAuxData = useCallback(async () => {
     try {
       setLoadingAux(true);
       const [resMarcas, resCategorias] = await Promise.all([
-        api.get('/marcas'),
-        api.get('/categorias'),
+        api.get('/marcas?limit=100'),
+        api.get('/categorias?limit=100'),
       ]);
-      setMarcasList(resMarcas.data || []);
-      setCategoriasList(resCategorias.data || []);
+      setMarcasList(resMarcas.data?.data || resMarcas.data || []);
+      setCategoriasList(resCategorias.data?.data || resCategorias.data || []);
     } catch (err) {
       console.error('Error al cargar marcas y categorías:', err);
     } finally {
@@ -376,14 +496,14 @@ export default function Zapatos() {
     async function loadInitial() {
       try {
         const [resMarcas, resCategorias, resZapatos] = await Promise.all([
-          api.get('/marcas'),
-          api.get('/categorias'),
+          api.get('/marcas?limit=100'),
+          api.get('/categorias?limit=100'),
           api.get('/zapatos', { params: { activo: true } }),
         ]);
 
         if (!isCancelled) {
-          setMarcasList(resMarcas.data || []);
-          setCategoriasList(resCategorias.data || []);
+          setMarcasList(resMarcas.data?.data || resMarcas.data || []);
+          setCategoriasList(resCategorias.data?.data || resCategorias.data || []);
           setZapatos(resZapatos.data || []);
           setFetchError(null);
         }
@@ -414,7 +534,7 @@ export default function Zapatos() {
     }));
   };
 
-  // Botón "Buscar / Filtrar"
+  // Botón "Buscar"
   const handleApplyFilters = (e) => {
     if (e) e.preventDefault();
     const newFilters = {
@@ -464,6 +584,8 @@ export default function Zapatos() {
       id_categoria: '',
       precio_lista: '',
     });
+    setModalMarcaText('');
+    setModalCategoriaText('');
     // Si por alguna razón de red al inicio no se pudieron cargar las marcas o categorías,
     // al momento de abrir el modal reintenta traerlas para asegurar que los selects desplegables tengan opciones y no queden vacíos.
     if (marcasList.length === 0 || categoriasList.length === 0) {
@@ -482,6 +604,8 @@ export default function Zapatos() {
       id_categoria: zapato.id_categoria ? String(zapato.id_categoria) : '',
       precio_lista: zapato.precio_lista,
     });
+    setModalMarcaText(zapato.marcas?.nombre_marca || '');
+    setModalCategoriaText(zapato.categorias?.nombre_categoria || '');
     if (marcasList.length === 0 || categoriasList.length === 0) {
       fetchAuxData();
     }
@@ -499,6 +623,8 @@ export default function Zapatos() {
       id_categoria: '',
       precio_lista: '',
     });
+    setModalMarcaText('');
+    setModalCategoriaText('');
   };
 
   // Abrir Modal Ajuste Masivo de Precios
@@ -512,6 +638,8 @@ export default function Zapatos() {
       precioMin: '',
       precioMax: '',
     });
+    setAjusteMarcaText('');
+    setAjusteCategoriaText('');
     if (marcasList.length === 0 || categoriasList.length === 0) {
       fetchAuxData();
     }
@@ -529,6 +657,8 @@ export default function Zapatos() {
       precioMin: '',
       precioMax: '',
     });
+    setAjusteMarcaText('');
+    setAjusteCategoriaText('');
   };
 
   // PATCH /zapatos/ajustar-precios: Ejecutar ajuste masivo por porcentaje
@@ -621,11 +751,11 @@ export default function Zapatos() {
       confirmText: 'Sí, inactivar zapatos',
       confirmClass: 'bg-amber-600 hover:bg-amber-700',
       action: async () => {
+        setConfirmModal(null);
         try {
           setIsActionLoading(true);
           await api.delete(`/zapatos/${zapato.id_modelo}`);
           showToast(`Zapato "${zapato.nombre_modelo}" inactivado exitosamente.`, 'success');
-          setConfirmModal(null);
           fetchZapatos();
         } catch (err) {
           console.error('Error al inactivar zapato:', err);
@@ -650,11 +780,11 @@ export default function Zapatos() {
       confirmText: 'Sí, reactivar zapatos',
       confirmClass: 'bg-emerald-600 hover:bg-emerald-700',
       action: async () => {
+        setConfirmModal(null);
         try {
           setIsActionLoading(true);
           await api.patch(`/zapatos/${zapato.id_modelo}/activar`);
           showToast(`Zapato "${zapato.nombre_modelo}" reactivado exitosamente.`, 'success');
-          setConfirmModal(null);
           fetchZapatos();
         } catch (err) {
           console.error('Error al reactivar zapato:', err);
@@ -744,7 +874,7 @@ export default function Zapatos() {
             <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
             </svg>
-            <span>Buscador y Filtros Avanzados</span>
+            <span>Buscador</span>
           </div>
         </div>
 
@@ -752,33 +882,61 @@ export default function Zapatos() {
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
             {/* Filtro: Marca */}
             <div>
-              <label htmlFor="filter-marca" className="block text-xs font-semibold text-gray-600 mb-1">
-                Marca
-              </label>
-              <input
-                id="filter-marca"
-                type="text"
-                name="marca"
-                value={filterInputs.marca}
-                onChange={handleFilterInputChange}
+              <SearchableAutocompleteInput
+                label="Marca"
+                required={false}
+                endpoint="/marcas"
+                idField="id_marca"
+                nameField="nombre_marca"
+                idValue=""
+                textValue={filterInputs.marca}
+                initialOptions={marcasList.map((m) => ({ id: m.id_marca, name: m.nombre_marca }))}
+                onSelect={({ name }) => {
+                  setFilterInputs((prev) => ({
+                    ...prev,
+                    marca: name,
+                  }));
+                }}
+                onTextChange={(val) => {
+                  setFilterInputs((prev) => ({
+                    ...prev,
+                    marca: val,
+                  }));
+                }}
                 placeholder="Ej: Nike, Puma..."
-                className="w-full px-3 py-1.5 text-xs bg-gray-50 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
+                emptyMessage="No hay marcas que coincidan con"
+                optionalLabel="- Todas las marcas -"
+                size="sm"
               />
             </div>
 
             {/* Filtro: Categoría */}
             <div>
-              <label htmlFor="filter-categoria" className="block text-xs font-semibold text-gray-600 mb-1">
-                Categoría
-              </label>
-              <input
-                id="filter-categoria"
-                type="text"
-                name="categoria"
-                value={filterInputs.categoria}
-                onChange={handleFilterInputChange}
+              <SearchableAutocompleteInput
+                label="Categoría"
+                required={false}
+                endpoint="/categorias"
+                idField="id_categoria"
+                nameField="nombre_categoria"
+                idValue=""
+                textValue={filterInputs.categoria}
+                initialOptions={categoriasList.map((c) => ({ id: c.id_categoria, name: c.nombre_categoria }))}
+                onSelect={({ name }) => {
+                  setFilterInputs((prev) => ({
+                    ...prev,
+                    categoria: name,
+                  }));
+                }}
+                onTextChange={(val) => {
+                  setFilterInputs((prev) => ({
+                    ...prev,
+                    categoria: val,
+                  }));
+                }}
                 placeholder="Ej: Running, Casual..."
-                className="w-full px-3 py-1.5 text-xs bg-gray-50 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
+                emptyMessage="No hay categorías que coincidan con"
+                optionalLabel="-Todas las categorías-"
+                size="sm"
               />
             </div>
 
@@ -803,7 +961,7 @@ export default function Zapatos() {
             {/* Filtro: Precio Mínimo */}
             <div>
               <label htmlFor="filter-precioMin" className="block text-xs font-semibold text-gray-600 mb-1">
-                Precio Mín ($)
+                Precio mín ($)
               </label>
               <input
                 id="filter-precioMin"
@@ -831,7 +989,7 @@ export default function Zapatos() {
             {/* Filtro: Precio Máximo */}
             <div>
               <label htmlFor="filter-precioMax" className="block text-xs font-semibold text-gray-600 mb-1">
-                Precio Máx ($)
+                Precio máx ($)
               </label>
               <input
                 id="filter-precioMax"
@@ -891,7 +1049,7 @@ export default function Zapatos() {
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
-                <span>Limpiar Filtros</span>
+                <span>Limpiar filtros</span>
               </button>
 
               <button
@@ -901,7 +1059,7 @@ export default function Zapatos() {
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                 </svg>
-                <span>Buscar / Filtrar</span>
+                <span>Buscar</span>
               </button>
             </div>
           </div>
@@ -1199,7 +1357,7 @@ export default function Zapatos() {
                   )}
                 </div>
 
-                {/* 2. Buscador Desplegable: Marca (filtro en tiempo real al escribir) */}
+                {/* 2. Buscador con Autocompletado: Marca*/}
                 <div>
                   <input
                     type="hidden"
@@ -1209,20 +1367,30 @@ export default function Zapatos() {
                         (val !== '' && Number(val) > 0) || 'Seleccioná una marca válida.',
                     })}
                   />
-                  <SearchableSelect
+                  <SearchableAutocompleteInput
                     label="Marca"
                     required
-                    options={marcasList.map((m) => ({ id: m.id_marca, name: m.nombre_marca }))}
-                    value={selectedIdMarca}
-                    onChange={(val) => setValue('id_marca', val, { shouldValidate: true })}
+                    endpoint="/marcas"
+                    idField="id_marca"
+                    nameField="nombre_marca"
+                    idValue={selectedIdMarca}
+                    textValue={modalMarcaText}
+                    initialOptions={marcasList.map((m) => ({ id: m.id_marca, name: m.nombre_marca }))}
+                    onSelect={({ id, name }) => {
+                      setValue('id_marca', id, { shouldValidate: true });
+                      setModalMarcaText(name);
+                    }}
+                    onTextChange={(val) => {
+                      setModalMarcaText(val);
+                    }}
                     placeholder="Escribí para buscar marca (ej: Nike, Adidas)..."
                     error={errors.id_marca?.message}
                     disabled={isSubmitting || loadingAux}
-                    emptyMessage="No hay marcas registradas. Creá una marca primero en el módulo de Marcas."
+                    emptyMessage="No se encontraron marcas para"
                   />
                 </div>
 
-                {/* 3. Buscador Desplegable: Categoría (filtro en tiempo real al escribir) */}
+                {/* 3. Buscador con Autocompletado: Categoría (Requisitos 1 y 2) */}
                 <div>
                   <input
                     type="hidden"
@@ -1232,16 +1400,26 @@ export default function Zapatos() {
                         (val !== '' && Number(val) > 0) || 'Seleccioná una categoría válida.',
                     })}
                   />
-                  <SearchableSelect
+                  <SearchableAutocompleteInput
                     label="Categoría"
                     required
-                    options={categoriasList.map((c) => ({ id: c.id_categoria, name: c.nombre_categoria }))}
-                    value={selectedIdCategoria}
-                    onChange={(val) => setValue('id_categoria', val, { shouldValidate: true })}
+                    endpoint="/categorias"
+                    idField="id_categoria"
+                    nameField="nombre_categoria"
+                    idValue={selectedIdCategoria}
+                    textValue={modalCategoriaText}
+                    initialOptions={categoriasList.map((c) => ({ id: c.id_categoria, name: c.nombre_categoria }))}
+                    onSelect={({ id, name }) => {
+                      setValue('id_categoria', id, { shouldValidate: true });
+                      setModalCategoriaText(name);
+                    }}
+                    onTextChange={(val) => {
+                      setModalCategoriaText(val);
+                    }}
                     placeholder="Escribí para buscar categoría (ej: Running, Urbana)..."
                     error={errors.id_categoria?.message}
                     disabled={isSubmitting || loadingAux}
-                    emptyMessage="No hay categorías registradas. Creá una categoría primero en el módulo de Categorías."
+                    emptyMessage="No se encontraron categorías para"
                   />
                 </div>
 
@@ -1445,31 +1623,51 @@ export default function Zapatos() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <input type="hidden" {...registerAjuste('id_marca')} />
-                    <SearchableSelect
+                    <SearchableAutocompleteInput
                       label="Marca"
                       required={false}
-                      options={marcasList.map((m) => ({ id: m.id_marca, name: m.nombre_marca }))}
-                      value={selectedAjusteIdMarca}
-                      onChange={(val) => setValueAjuste('id_marca', val)}
+                      endpoint="/marcas"
+                      idField="id_marca"
+                      nameField="nombre_marca"
+                      idValue={selectedAjusteIdMarca}
+                      textValue={ajusteMarcaText}
+                      initialOptions={marcasList.map((m) => ({ id: m.id_marca, name: m.nombre_marca }))}
+                      onSelect={({ id, name }) => {
+                        setValueAjuste('id_marca', id);
+                        setAjusteMarcaText(name);
+                      }}
+                      onTextChange={(val) => {
+                        setAjusteMarcaText(val);
+                      }}
                       placeholder="Todas las marcas..."
                       disabled={isSubmittingAjuste || loadingAux}
-                      emptyMessage="No hay marcas registradas."
+                      emptyMessage="No se encontraron marcas para"
                       optionalLabel="-- Todas las marcas --"
                     />
                   </div>
 
                   <div>
                     <input type="hidden" {...registerAjuste('id_categoria')} />
-                    <SearchableSelect
+                    <SearchableAutocompleteInput
                       label="Categoría"
                       required={false}
-                      options={categoriasList.map((c) => ({ id: c.id_categoria, name: c.nombre_categoria }))}
-                      value={selectedAjusteIdCategoria}
-                      onChange={(val) => setValueAjuste('id_categoria', val)}
+                      endpoint="/categorias"
+                      idField="id_categoria"
+                      nameField="nombre_categoria"
+                      idValue={selectedAjusteIdCategoria}
+                      textValue={ajusteCategoriaText}
+                      initialOptions={categoriasList.map((c) => ({ id: c.id_categoria, name: c.nombre_categoria }))}
+                      onSelect={({ id, name }) => {
+                        setValueAjuste('id_categoria', id);
+                        setAjusteCategoriaText(name);
+                      }}
+                      onTextChange={(val) => {
+                        setAjusteCategoriaText(val);
+                      }}
                       placeholder="Todas las categorías..."
                       disabled={isSubmittingAjuste || loadingAux}
-                      emptyMessage="No hay categorías registradas."
-                      optionalLabel="-- Todas las categorías --"
+                      emptyMessage="No se encontraron categorías para"
+                      optionalLabel="-Todas las categorías-"
                     />
                   </div>
                 </div>

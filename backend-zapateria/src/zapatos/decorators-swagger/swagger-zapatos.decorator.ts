@@ -96,7 +96,7 @@ export function DocListarZapatos() {
     ApiOkResponse({ description: 'Listado de zapatos obtenido con éxito' }),
     ApiBadRequestResponse({
       description:
-        'Parámetros de consulta (query params) inválidos o límite mayor a 100',
+        'Parámetros de consulta inválidos o límite mayor a 100',
     }),
   );
 }

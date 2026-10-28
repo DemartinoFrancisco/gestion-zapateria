@@ -1,5 +1,11 @@
 import { applyDecorators } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiQuery,
+  ApiBadRequestResponse,
+} from '@nestjs/swagger';
 
 /* Documentación que usa la clase controller de marcas para que swagger se pueda visualizar correctamente.*/
 export function DocMarcas() {
@@ -18,8 +24,25 @@ export function DocCrearMarca() {
 
 export function DocListarMarcas() {
   return applyDecorators(
-    ApiOperation({ summary: 'Obtener todas las marcas' }),
-    ApiResponse({ status: 200, description: 'Listado completo de marcas' }),
+    ApiOperation({ summary: 'Obtener todas las marcas con paginación' }),
+    ApiQuery({
+      name: 'page',
+      required: false,
+      description: 'Número de página (default: 1)',
+      type: Number,
+    }),
+    ApiQuery({
+      name: 'limit',
+      required: false,
+      description:
+        'Cantidad de resultados por página (tope máximo: 100, default: 20). Si supera 100, la solicitud será rechazada con 400 Bad Request.',
+      type: Number,
+    }),
+    ApiResponse({ status: 200, description: 'Listado paginado de marcas' }),
+    ApiBadRequestResponse({
+      description:
+        'Parámetros de consulta inválidos o límite mayor a 100',
+    }),
   );
 }
 

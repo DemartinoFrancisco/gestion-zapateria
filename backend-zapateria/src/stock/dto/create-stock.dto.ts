@@ -1,4 +1,4 @@
-import { IsInt, IsNotEmpty, IsNumber, IsOptional, Min } from 'class-validator';
+import { IsInt, IsNotEmpty, IsNumber, Min } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class CreateStockDto {
@@ -18,16 +18,4 @@ export class CreateStockDto {
   @Min(0, { message: 'El talle debe ser mayor o igual a 0' })
   @IsNotEmpty({ message: 'El talle es obligatorio' })
   talle: number;
-
-  @ApiProperty({
-    description: 'Cantidad de unidades disponibles en stock para este talle',
-    example: 10,
-    required: false,
-    default: 0,
-  })
-  @IsOptional()
-  @IsInt({ message: 'El stock_actual debe ser un número entero' })
-  @Min(0, { message: 'El stock_actual no puede ser menor a 0' })
-  stock_actual?: number;
 }
-

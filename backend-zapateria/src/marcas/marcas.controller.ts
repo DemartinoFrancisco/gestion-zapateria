@@ -6,11 +6,13 @@ import {
   Patch,
   Param,
   Delete,
+  Query,
   ParseIntPipe,
 } from '@nestjs/common';
 import { MarcasService } from './marcas.service.js';
 import { CreateMarcaDto } from './dto/create-marca.dto.js';
 import { UpdateMarcaDto } from './dto/update-marca.dto.js';
+import { PaginacionDto } from '../common/dto/paginacion.dto.js';
 import {
   DocMarcas,
   DocCrearMarca,
@@ -35,8 +37,8 @@ export class MarcasController {
 
   @Get()
   @DocListarMarcas()
-  findAll() {
-    return this.marcasService.findAll();
+  findAll(@Query() paginacionDto: PaginacionDto) {
+    return this.marcasService.findAll(paginacionDto);
   }
 
   @Get(':id')
