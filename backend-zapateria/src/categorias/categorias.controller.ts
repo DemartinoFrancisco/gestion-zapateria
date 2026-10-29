@@ -56,12 +56,6 @@ export class CategoriasController {
     return this.categoriasService.update(id, updateCategoriaDto);
   }
 
-  @Delete(':id')
-  @DocEliminarCategoria()
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.categoriasService.remove(id);
-  }
-
   // ───────────────────────────────────────────────────────────────────────────
   // Ruta especial: inactivación (Baja lógica) masiva de zapatos pertenecientes a la categoría
   // ───────────────────────────────────────────────────────────────────────────
@@ -78,5 +72,11 @@ export class CategoriasController {
   @DocActivarZapatos()
   activarZapatos(@Param('id', ParseIntPipe) id: number) {
     return this.categoriasService.activarZapatos(id);
+  }
+
+  @Delete(':id')
+  @DocEliminarCategoria()
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.categoriasService.remove(id);
   }
 }

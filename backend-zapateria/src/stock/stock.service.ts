@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateStockDto } from './dto/create-stock.dto.js';
+import { PaginacionDto } from '../common/dto/paginacion.dto.js';
 
 @Injectable()
 export class StockService {
@@ -29,9 +30,10 @@ export class StockService {
       throw new NotFoundException('El modelo de zapato no existe');
     }
     
-    // REGLA DE NEGOCIO: Bloqueamos el ingreso de mercadería nueva si el modelo está inactivo/discontinuado.
+    // REGLA DE NEGOCIO: Bloqueamos el ingreso de mercadería nueva si el modelo está inactivo/discontinuado,
+    // o si su marca o categoría asociada fueron dadas de baja (las 3 banderas deben ser true).
     // (El stock preexistente sí se mantiene en la base de datos para poder vender el remanente físico).
-    if (!zapato.activo) {
+    if (!zapato.activo || zapato.marca_activa === false || zapato.categoria_activa === false) {
       throw new BadRequestException(
         'No se pueden registrar nuevos talles en un modelo inactivo',
       );
@@ -61,10 +63,38 @@ export class StockService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Obtener todos los registros de inventario
+  // Obtener todos los registros de inventario con paginación
   // ───────────────────────────────────────────────────────────────────────────
-  async findAll() {
-    return this.prisma.inventario_talles.findMany();
+  async findAll(paginacionDto: PaginacionDto = new PaginacionDto()) {
+    const { page = 1, limit = 20 } = paginacionDto;
+    const skip = (page - 1) * limit;
+
+    const [total, data] = await Promise.all([
+      this.prisma.inventario_talles.count(),
+      this.prisma.inventario_talles.findMany({
+        skip,
+        take: limit,
+        include: {
+          modelos_zapatos: {
+            include: {
+              marcas: true,
+              categorias: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const lastPage = Math.ceil(total / limit) || 1;
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        lastPage,
+      },
+    };
   }
 
   // ───────────────────────────────────────────────────────────────────────────

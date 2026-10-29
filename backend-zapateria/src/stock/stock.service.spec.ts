@@ -23,6 +23,7 @@ const mockPrismaService = {
     findUnique: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+    count: vi.fn(),
   },
   movimientos_stock: {
     count: vi.fn(),
@@ -133,6 +134,29 @@ describe('StockService (Unit Tests)', () => {
     expect(mockPrismaService.inventario_talles.create).not.toHaveBeenCalled();
   });
 
+  it('debería lanzar BadRequestException si la marca o categoría del modelo están inactivas', async () => {
+    const createDto: CreateStockDto = {
+      id_modelo: 1,
+      talle: 40,
+    };
+
+    const zapatoMarcaInactiva = {
+      id_modelo: 1,
+      nombre_modelo: 'Zapato Con Marca Inactiva',
+      activo: true,
+      marca_activa: false,
+      categoria_activa: true,
+    };
+
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(zapatoMarcaInactiva);
+
+    await expect(service.create(createDto)).rejects.toThrow(BadRequestException);
+    await expect(service.create(createDto)).rejects.toThrow(
+      'No se pueden registrar nuevos talles en un modelo inactivo',
+    );
+    expect(mockPrismaService.inventario_talles.create).not.toHaveBeenCalled();
+  });
+
   // ───────────────────────────────────────────────────────────────────────────
   // CASO 4: create() con talle duplicado para el modelo (Error P2002)
   // ───────────────────────────────────────────────────────────────────────────
@@ -210,10 +234,13 @@ describe('StockService (Unit Tests)', () => {
     mockPrismaService.inventario_talles.findMany.mockResolvedValue(
       inventarioMock,
     );
+    mockPrismaService.inventario_talles.count.mockResolvedValue(2);
 
     const resultado = await service.findAll();
 
-    expect(resultado).toEqual(inventarioMock);
+    expect(resultado.data).toEqual(inventarioMock);
+    expect(resultado.meta.total).toBe(2);
+    expect(resultado.meta.lastPage).toBe(1);
     expect(mockPrismaService.inventario_talles.findMany).toHaveBeenCalledTimes(1);
   });
 

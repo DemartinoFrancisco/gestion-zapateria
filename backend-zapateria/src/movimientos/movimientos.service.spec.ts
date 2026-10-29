@@ -26,6 +26,7 @@ describe('MovimientosService', () => {
     movimientos_stock: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
+      count: vi.fn(),
     },
     inventario_talles: {
       findUnique: vi.fn(),
@@ -171,14 +172,18 @@ describe('MovimientosService', () => {
         { id_movimiento: 1, tipo: movimientos_stock_tipo.INGRESO, cantidad: 5 },
       ];
       mockPrismaService.movimientos_stock.findMany.mockResolvedValue(movimientosMock);
+      mockPrismaService.movimientos_stock.count.mockResolvedValue(2);
 
       const resultado = await service.findAll();
-      expect(resultado).toEqual(movimientosMock);
+      expect(resultado.data).toEqual(movimientosMock);
+      expect(resultado.meta.total).toBe(2);
+      expect(resultado.meta.lastPage).toBe(1);
       expect(mockPrismaService.movimientos_stock.findMany).toHaveBeenCalled();
     });
 
     it('debería filtrar movimientos por rango de fechas (fechaDesde y fechaHasta)', async () => {
       mockPrismaService.movimientos_stock.findMany.mockResolvedValue([]);
+      mockPrismaService.movimientos_stock.count.mockResolvedValue(0);
 
       await service.findAll({
         fechaDesde: '2026-10-01',
@@ -198,6 +203,7 @@ describe('MovimientosService', () => {
 
     it('debería filtrar movimientos por tipo (INGRESO)', async () => {
       mockPrismaService.movimientos_stock.findMany.mockResolvedValue([]);
+      mockPrismaService.movimientos_stock.count.mockResolvedValue(0);
 
       await service.findAll({
         tipo: movimientos_stock_tipo.INGRESO,

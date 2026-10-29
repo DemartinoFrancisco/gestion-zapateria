@@ -88,6 +88,7 @@ export class MovimientosService {
   // ───────────────────────────────────────────────────────────────────────────
   async findAll(filtros: FilterMovimientosDto = {}) {
     const { page = 1, limit = 20, fechaDesde, fechaHasta, tipo } = filtros;
+    const skip = (page - 1) * limit;
 
     let fechaHastaDate: Date | undefined;
     if (fechaHasta) {
@@ -98,21 +99,37 @@ export class MovimientosService {
       }
     }
 
-    return this.prisma.movimientos_stock.findMany({
-      skip:    (page - 1) * limit,
-      take:    limit,
-      where: {
-        ...(tipo && { tipo }),
-        ...((fechaDesde || fechaHastaDate) && {
-          fecha_hora: {
-            ...(fechaDesde && { gte: new Date(fechaDesde) }),
-            ...(fechaHastaDate && { lte: fechaHastaDate }),
-          },
-        }),
+    const where = {
+      ...(tipo && { tipo }),
+      ...((fechaDesde || fechaHastaDate) && {
+        fecha_hora: {
+          ...(fechaDesde && { gte: new Date(fechaDesde) }),
+          ...(fechaHastaDate && { lte: fechaHastaDate }),
+        },
+      }),
+    };
+
+    const [total, data] = await Promise.all([
+      this.prisma.movimientos_stock.count({ where }),
+      this.prisma.movimientos_stock.findMany({
+        skip,
+        take: limit,
+        where,
+        orderBy: { fecha_hora: 'desc' },
+        include: RELACIONES_MOVIMIENTO,
+      }),
+    ]);
+
+    const lastPage = Math.ceil(total / limit) || 1;
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        lastPage,
       },
-      orderBy: { fecha_hora: 'desc' },
-      include: RELACIONES_MOVIMIENTO,
-    });
+    };
   }
 
   // ───────────────────────────────────────────────────────────────────────────

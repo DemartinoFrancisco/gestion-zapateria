@@ -5,10 +5,12 @@ import {
   Body,
   Param,
   Delete,
+  Query,
   ParseIntPipe,
 } from '@nestjs/common';
 import { StockService } from './stock.service.js';
 import { CreateStockDto } from './dto/create-stock.dto.js';
+import { PaginacionDto } from '../common/dto/paginacion.dto.js';
 import {
   DocStock,
   DocCrearStock,
@@ -31,8 +33,8 @@ export class StockController {
 
   @Get()
   @DocListarStock()
-  findAll() {
-    return this.stockService.findAll();
+  findAll(@Query() paginacionDto: PaginacionDto) {
+    return this.stockService.findAll(paginacionDto);
   }
 
     // ───────────────────────────────────────────────────────────────────────────

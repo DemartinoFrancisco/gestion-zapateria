@@ -56,12 +56,6 @@ export class MarcasController {
     return this.marcasService.update(id, updateMarcaDto);
   }
 
-  @Delete(':id')
-  @DocEliminarMarca()
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.marcasService.remove(id);
-  }
-
   // ───────────────────────────────────────────────────────────────────────────
   // Ruta extra: Inactivar (borrado lógico masivo) todos los zapatos de la marca
   // ───────────────────────────────────────────────────────────────────────────
@@ -78,5 +72,11 @@ export class MarcasController {
   @DocActivarZapatos()
   activarZapatos(@Param('id', ParseIntPipe) id: number) {
     return this.marcasService.activarZapatos(id);
+  }
+
+  @Delete(':id')
+  @DocEliminarMarca()
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.marcasService.remove(id);
   }
 }

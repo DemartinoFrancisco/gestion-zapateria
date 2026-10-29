@@ -1,8 +1,34 @@
-import { IsOptional, IsString, IsNumber, IsBoolean, Min } from 'class-validator';
+import { IsOptional, IsString, IsNumber, IsBoolean, IsInt, Min } from 'class-validator';
 import { Transform, Type }                                 from 'class-transformer';
 import { PaginacionDto }                                   from '../../common/dto/paginacion.dto.js';
 
 export class FilterZapatosDto extends PaginacionDto {
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // FILTRO: Filtro exacto por ID
+  // Ejemplo: GET /zapatos?id_marca=1
+  // ──────────────────────────────────────────────────────────────────────────
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  id_marca?: number;
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // FILTRO: Filtro exacto por ID
+  // Ejemplo: GET /zapatos?id_categoria=2
+  // ──────────────────────────────────────────────────────────────────────────
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  id_categoria?: number;
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // FILTRO: término de búsqueda en nombre del modelo
+  // Ejemplo: GET /zapatos?search=air
+  // ──────────────────────────────────────────────────────────────────────────
+  @IsOptional()
+  @IsString()
+  search?: string;
 
   // ──────────────────────────────────────────────────────────────────────────
   // FILTRO: nombre de marca

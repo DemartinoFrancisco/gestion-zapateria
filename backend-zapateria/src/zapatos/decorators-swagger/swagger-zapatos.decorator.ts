@@ -104,10 +104,9 @@ export function DocListarZapatos() {
 
 export function DocObtenerZapato() {
   return applyDecorators(
-    ApiOperation({ summary: 'Buscar un modelo de zapato activo por su ID' }),
+    ApiOperation({ summary: 'Obtener un modelo de zapato activo por su ID' }),
     ApiParam({
       name: 'id',
-      description: 'ID único del modelo de zapato',
       type: Number,
     }),
     ApiOkResponse({ description: 'Modelo de zapato encontrado' }),
@@ -126,7 +125,6 @@ export function DocActualizarZapato() {
     ApiOperation({ summary: 'Actualizar un modelo de zapato existente' }),
     ApiParam({
       name: 'id',
-      description: 'ID único del modelo de zapato',
       type: Number,
     }),
     ApiOkResponse({ description: 'Modelo de zapato actualizado con éxito' }),
@@ -143,14 +141,13 @@ export function DocActualizarZapato() {
 }
 
 
-export function DocEliminarZapato() {
+export function DocInactivarZapato() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Eliminar lógicamente un modelo de zapato (activo: false)',
+      summary: 'Inactivar un modelo de zapato (activo: false)',
     }),
     ApiParam({
       name: 'id',
-      description: 'ID único del modelo de zapato',
       type: Number,
     }),
     ApiOkResponse({ description: 'Modelo de zapato dado de baja con éxito' }),
@@ -164,14 +161,15 @@ export function DocEliminarZapato() {
   );
 }
 
+export const DocEliminarZapato = DocInactivarZapato;
+
 export function DocActivarZapato() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Reactivar un modelo de zapato inactivo (activo: true)',
+      summary: 'Reactivar un modelo de zapato (activo: true)',
     }),
     ApiParam({
       name: 'id',
-      description: 'ID único del modelo de zapato a reactivar',
       type: Number,
     }),
     ApiOkResponse({ description: 'Modelo de zapato reactivado con éxito' }),

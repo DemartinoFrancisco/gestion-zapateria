@@ -24,7 +24,7 @@ export function DocCrearCategoria() {
 
 export function DocListarCategorias() {
   return applyDecorators(
-    ApiOperation({ summary: 'Obtener todas las categorías con paginación' }),
+    ApiOperation({ summary: 'Listar todas las categorías con paginación' }),
     ApiQuery({
       name: 'page',
       required: false,
@@ -48,7 +48,7 @@ export function DocListarCategorias() {
 
 export function DocObtenerCategoria() {
   return applyDecorators(
-    ApiOperation({ summary: 'Buscar una categoría por su ID' }),
+    ApiOperation({ summary: 'Obtener una categoría por su ID' }),
     ApiResponse({ status: 200, description: 'Categoría encontrada' }),
     ApiResponse({ status: 404, description: 'Categoría no encontrada' }),
   );
@@ -79,7 +79,7 @@ export function DocInactivarZapatos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Inactivar (baja lógica) todos los zapatos asociados a esta categoría',
+        'Inactivar todos los zapatos asociados a esta categoría (categoria_Activa: false)',
     }),
     ApiResponse({
       status: 200,
@@ -93,7 +93,7 @@ export function DocActivarZapatos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Activar (reactivación masiva) de todos los zapatos asociados a esta categoría',
+        'Reactivar todos los zapatos asociados a esta categoría (categoria_Activa: true)',
     }),
     ApiResponse({
       status: 200,

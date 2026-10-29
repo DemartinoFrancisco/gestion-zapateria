@@ -19,7 +19,7 @@ export function DocCrearMovimiento() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Registrar un movimiento de stock inmutable (INGRESO / SALIDA) con actualización automática de inventario',
+        'Registrar un movimiento de stock (Ingreso / Egreso) con actualización automática de stock',
     }),
     ApiResponse({
       status: 201,
@@ -41,7 +41,7 @@ export function DocListarMovimientos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Listar historial de movimientos con filtros opcionales (rango de fechas, tipo) y paginación',
+        'Listar historial de movimientos con filtros opcionales y paginación',
     }),
     ApiQuery({
       name: 'fechaDesde',
@@ -88,17 +88,16 @@ export function DocFiltrarPorInventario() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Filtrar movimientos de stock por ID de inventario (talle específico)',
+        'Listar movimientos de stock por ID de un registro específico de inventario (talle puntual de un modelo de zapato)',
     }),
     ApiParam({
       name: 'id_inventario',
       type: Number,
-      description: 'ID del registro de stock en inventario_talles',
     }),
     ApiResponse({
       status: 200,
       description:
-        'Listado de movimientos asociados al registro de inventario',
+        'Listado de movimientos asociados a ese registro(talle puntual de un modelo de zapato) de inventario',
     }),
   );
 }
@@ -106,12 +105,11 @@ export function DocFiltrarPorInventario() {
 export function DocFiltrarPorModelo() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Filtrar movimientos de stock por ID de modelo de zapato',
+      summary: 'Listar movimientos de stock por ID del modelo de zapato',
     }),
     ApiParam({
       name: 'id_modelo',
       type: Number,
-      description: 'ID del modelo de zapato',
     }),
     ApiResponse({
       status: 200,
@@ -124,12 +122,11 @@ export function DocFiltrarPorModelo() {
 export function DocFiltrarPorMarca() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Filtrar movimientos de stock por ID de marca',
+      summary: 'Listar movimientos de stock por ID de marca',
     }),
     ApiParam({
       name: 'id_marca',
       type: Number,
-      description: 'ID de la marca',
     }),
     ApiResponse({
       status: 200,
@@ -141,12 +138,11 @@ export function DocFiltrarPorMarca() {
 export function DocFiltrarPorCategoria() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Filtrar movimientos de stock por ID de categoría',
+      summary: 'Listar movimientos de stock por ID de categoría',
     }),
     ApiParam({
       name: 'id_categoria',
       type: Number,
-      description: 'ID de la categoría',
     }),
     ApiResponse({
       status: 200,
@@ -164,7 +160,6 @@ export function DocObtenerMovimiento() {
     ApiParam({
       name: 'id',
       type: Number,
-      description: 'ID del movimiento de stock',
     }),
     ApiResponse({
       status: 200,

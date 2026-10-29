@@ -1,298 +1,9 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import api from '../api/axiosConfig';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Componente: SearchableAutocompleteInput
-// Input de texto con autocompletado en tiempo real que consulta al backend al tipear,
-// limita las sugerencias a un máximo de 3 resultados
-// y gestiona el guardado del ID numérico para el filtro dependiente.
-// ─────────────────────────────────────────────────────────────────────────────
-function SearchableAutocompleteInput({
-  label,
-  required = false,
-  endpoint, // Endpoint a consultar en backend (ej: '/marcas' o '/zapatos')
-  queryParams = null, // Parámetros adicionales (ej: { marca: brandName })
-  idField = 'id',
-  nameField = 'name',
-  idValue = '',
-  textValue = '',
-  onSelect,
-  onTextChange,
-  placeholder = 'Buscar...',
-  emptyMessage = 'No se encontraron resultados para',
-  error = null,
-  disabled = false,
-  disabledPlaceholder = 'Seleccioná primero una marca...',
-  optionalLabel = null,
-  maxSuggestions = 3,
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [suggestions, setSuggestions] = useState([]);
-  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
-  const containerRef = useRef(null);
-  const debounceTimerRef = useRef(null);
-  const abortControllerRef = useRef(null);
-
-  const fetchSuggestions = useCallback(
-    async (queryText) => {
-      if (!endpoint || disabled) return;
-
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      abortControllerRef.current = new AbortController();
-
-      setLoadingSuggestions(true);
-      try {
-        const params = {
-          limit: 100,
-          ...(queryParams || {}),
-        };
-
-        const res = await api.get(endpoint, {
-          params,
-          signal: abortControllerRef.current.signal,
-        });
-
-        const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
-        const term = (queryText || '').trim().toLowerCase();
-
-        const filtered = term
-          ? list.filter((item) => {
-              const nameVal = item[nameField] ? String(item[nameField]).toLowerCase() : '';
-              const idVal = item[idField] !== undefined ? String(item[idField]) : '';
-              return nameVal.includes(term) || idVal.includes(term);
-            })
-          : list;
-
-        // Limitar a máximo 3 sugerencias en el menú desplegable
-        const top3 = filtered.slice(0, maxSuggestions).map((item) => ({
-          id: item[idField],
-          name: item[nameField],
-          extra: item.marcas?.nombre_marca ? `Marca: ${item.marcas.nombre_marca}` : null,
-        }));
-
-        setSuggestions(top3);
-      } catch (err) {
-        if (err.name !== 'CanceledError' && err.code !== 'ERR_CANCELED') {
-          console.error(`Error al consultar ${endpoint}:`, err);
-        }
-      } finally {
-        setLoadingSuggestions(false);
-      }
-    },
-    [endpoint, queryParams, disabled, idField, nameField, maxSuggestions]
-  );
-
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (containerRef.current && !containerRef.current.contains(event.target)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-      if (abortControllerRef.current) abortControllerRef.current.abort();
-    };
-  }, []);
-
-  const handleInputChange = (e) => {
-    if (disabled) return;
-    const val = e.target.value;
-    if (onTextChange) onTextChange(val);
-    setIsOpen(true);
-
-    if (idValue) {
-      if (onSelect) onSelect({ id: '', name: val });
-    }
-
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
-
-    debounceTimerRef.current = setTimeout(() => {
-      fetchSuggestions(val);
-    }, 150);
-  };
-
-  const handleFocus = () => {
-    if (disabled) return;
-    setIsOpen(true);
-    fetchSuggestions(textValue);
-  };
-
-  const handleToggle = () => {
-    if (disabled) return;
-    const nextState = !isOpen;
-    setIsOpen(nextState);
-    if (nextState) {
-      fetchSuggestions(textValue);
-    }
-  };
-
-  const handleSelectOption = (opt) => {
-    if (opt && opt.id !== undefined && opt.id !== '') {
-      const numId = Number(opt.id);
-      if (onSelect) onSelect({ id: numId, name: opt.name });
-    } else {
-      if (onSelect) onSelect({ id: '', name: '' });
-    }
-    setIsOpen(false);
-  };
-
-  const handleClear = (e) => {
-    e.stopPropagation();
-    if (onSelect) onSelect({ id: '', name: '' });
-    if (onTextChange) onTextChange('');
-    setIsOpen(false);
-  };
-
-  return (
-    <div className="relative" ref={containerRef}>
-      {label && (
-        <label className="block text-xs font-semibold text-gray-700 mb-1">
-          {label} {required && <span className="text-red-500">*</span>}
-        </label>
-      )}
-
-      <div className="relative">
-        <input
-          type="text"
-          autoComplete="off"
-          disabled={disabled}
-          value={disabled ? '' : textValue}
-          placeholder={disabled ? disabledPlaceholder : placeholder}
-          onFocus={handleFocus}
-          onChange={handleInputChange}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setIsOpen(false);
-            }
-          }}
-          className={`w-full pl-3 pr-14 py-2 border rounded-lg text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 transition ${
-            error
-              ? 'border-red-500 focus:ring-red-200'
-              : 'border-gray-300 focus:ring-blue-200 focus:border-blue-600'
-          } ${
-            disabled
-              ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed italic'
-              : 'bg-white cursor-text'
-          }`}
-        />
-
-        {/* Botones de acción: Limpiar y Flecha */}
-        <div className="absolute inset-y-0 right-0 pr-2 flex items-center gap-1">
-          {textValue && !disabled && (
-            <button
-              type="button"
-              onClick={handleClear}
-              className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100 cursor-pointer transition"
-              title="Limpiar"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          )}
-
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={handleToggle}
-            className={`p-1 transition ${
-              disabled ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-gray-600 cursor-pointer'
-            }`}
-            tabIndex={-1}
-            title={isOpen ? 'Cerrar sugerencias' : 'Ver sugerencias'}
-          >
-            <svg
-              className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      {/* Menú Desplegable con un MÁXIMO de 3 sugerencias */}
-      {isOpen && !disabled && (
-        <div className="absolute z-50 mt-1 w-full bg-white rounded-lg shadow-xl border border-gray-200 max-h-56 overflow-y-auto py-1">
-          {optionalLabel && (idValue || textValue) && (
-            <div
-              onClick={() => handleSelectOption(null)}
-              className="px-3.5 py-1.5 text-xs cursor-pointer text-gray-500 hover:bg-gray-100 border-b border-gray-100 flex items-center justify-between transition-colors italic"
-            >
-              <span>{optionalLabel}</span>
-              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </div>
-          )}
-
-          {loadingSuggestions ? (
-            <div className="px-4 py-3 text-xs text-gray-500 text-center italic flex items-center justify-center gap-2">
-              <div className="w-3.5 h-3.5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-              <span>Consultando sugerencias...</span>
-            </div>
-          ) : suggestions.length === 0 ? (
-            <div className="px-4 py-3 text-xs text-gray-500 text-center italic">
-              {emptyMessage} "{textValue}"
-            </div>
-          ) : (
-            suggestions.map((opt) => {
-              const isSelected =
-                (idValue && String(opt.id) === String(idValue)) ||
-                (textValue && opt.name.toLowerCase() === textValue.trim().toLowerCase());
-              return (
-                <div
-                  key={opt.id}
-                  onClick={() => handleSelectOption(opt)}
-                  className={`px-3.5 py-2 text-xs cursor-pointer flex items-center justify-between transition-colors ${
-                    isSelected
-                      ? 'bg-blue-50 text-blue-700 font-semibold'
-                      : 'text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  <div className="flex flex-col truncate pr-2">
-                    <span className="truncate font-medium">{opt.name}</span>
-                    {opt.extra && (
-                      <span className="text-[11px] text-gray-400">{opt.extra}</span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                    <span className="text-[11px] text-gray-400 font-mono">
-                      (ID: {opt.id})
-                    </span>
-                    {isSelected && (
-                      <svg className="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                      </svg>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-
-      {error && (
-        <p className="text-xs text-red-600 mt-1 font-medium">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
+import SearchableAutocompleteInput from '../components/SearchableAutocompleteInput';
+import Pagination from '../components/Pagination';
+import TotalIndicator from '../components/TotalIndicator';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pantalla Principal: Stock
@@ -304,6 +15,8 @@ export default function Stock() {
   const [stockList, setStockList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
+  const [totalGlobal, setTotalGlobal] = useState(null);
+  const [serverTotalItems, setServerTotalItems] = useState(null);
 
   // Modal de Confirmación personalizado
   const [confirmModal, setConfirmModal] = useState(null);
@@ -322,6 +35,8 @@ export default function Stock() {
   const [formFilters, setFormFilters] = useState({
     id_marca: '',
     marcaText: '',
+    id_categoria: '',
+    categoriaText: '',
     id_modelo: '',
     modeloText: '',
     talle: '',
@@ -332,11 +47,34 @@ export default function Stock() {
   const [appliedFilters, setAppliedFilters] = useState({
     id_marca: '',
     marcaText: '',
+    id_categoria: '',
+    categoriaText: '',
     id_modelo: '',
     modeloText: '',
     talle: '',
     cantidad: '',
   });
+
+  // Condición de desbloqueo del Embudo (Paso 1: Requiere Marca, Categoría o ambas)
+  const isFunnelUnlocked = Boolean(
+    formFilters.id_marca || formFilters.marcaText || formFilters.id_categoria || formFilters.categoriaText
+  );
+
+  // Parámetros dinámicos para acotar sugerencias del modelo en Paso 2
+  const modeloQueryParams = useMemo(() => {
+    const params = {};
+    if (formFilters.id_marca) {
+      params.id_marca = formFilters.id_marca;
+    } else if (formFilters.marcaText) {
+      params.marca = formFilters.marcaText;
+    }
+    if (formFilters.id_categoria) {
+      params.id_categoria = formFilters.id_categoria;
+    } else if (formFilters.categoriaText) {
+      params.categoria = formFilters.categoriaText;
+    }
+    return params;
+  }, [formFilters.id_marca, formFilters.marcaText, formFilters.id_categoria, formFilters.categoriaText]);
 
   // Paginación
   const [currentPage, setCurrentPage] = useState(1);
@@ -387,6 +125,7 @@ export default function Stock() {
 
         setStockList(rawData);
         setServerTotalPages(response.data?.meta?.lastPage || null);
+        setServerTotalItems(response.data?.meta?.total ?? null);
         setCurrentPage(pageToFetch);
       } catch (err) {
         console.error('Error al consultar stock:', err);
@@ -423,7 +162,10 @@ export default function Stock() {
           const stock = Array.isArray(resStock.data)
             ? resStock.data
             : resStock.data?.data || [];
+          const totalStock = resStock.data?.meta?.total ?? stock.length;
           setStockList(stock);
+          setTotalGlobal((prev) => (prev === null ? totalStock : prev));
+          setServerTotalItems(totalStock);
           setServerTotalPages(resStock.data?.meta?.lastPage || null);
           setCurrentPage(1);
           setFetchError(null);
@@ -493,6 +235,8 @@ export default function Stock() {
     const cleanFilters = {
       id_marca: '',
       marcaText: '',
+      id_categoria: '',
+      categoriaText: '',
       id_modelo: '',
       modeloText: '',
       talle: '',
@@ -503,14 +247,23 @@ export default function Stock() {
     fetchStock(cleanFilters, 1, pageSize);
   };
 
-  // Filtrado complementario en memoria para talle, cantidad y marca
+  // Filtrado complementario en memoria para talle, cantidad, marca y categoría
   const filteredStock = useMemo(() => {
     return stockList.filter((item) => {
+      const zapatoInfo = item.modelos_zapatos || (item.id_modelo && zapatosMap.get(Number(item.id_modelo)));
+
       // Filtrar por marca si el usuario seleccionó una marca pero no un modelo específico
       if (appliedFilters.id_marca && !appliedFilters.id_modelo) {
-        const zapatoInfo = item.modelos_zapatos || (item.id_modelo && zapatosMap.get(Number(item.id_modelo)));
         const itemMarcaId = zapatoInfo?.id_marca || zapatoInfo?.marcas?.id_marca;
         if (itemMarcaId && Number(itemMarcaId) !== Number(appliedFilters.id_marca)) {
+          return false;
+        }
+      }
+
+      // Filtrar por categoría si el usuario seleccionó una categoría pero no un modelo específico
+      if (appliedFilters.id_categoria && !appliedFilters.id_modelo) {
+        const itemCatId = zapatoInfo?.id_categoria || zapatoInfo?.categorias?.id_categoria;
+        if (itemCatId && Number(itemCatId) !== Number(appliedFilters.id_categoria)) {
           return false;
         }
       }
@@ -545,8 +298,21 @@ export default function Stock() {
     });
   }, [stockList, appliedFilters, zapatosMap]);
 
+  const hasStockFilters = Boolean(
+    appliedFilters.id_marca ||
+    appliedFilters.marcaText?.trim() ||
+    appliedFilters.id_categoria ||
+    appliedFilters.categoriaText?.trim() ||
+    appliedFilters.id_modelo ||
+    appliedFilters.modeloText?.trim() ||
+    (appliedFilters.talle !== '' && appliedFilters.talle !== undefined && appliedFilters.talle !== null) ||
+    (appliedFilters.cantidad !== '' && appliedFilters.cantidad !== undefined && appliedFilters.cantidad !== null)
+  );
+
   // Cálculo de páginas totales
-  const totalItems = filteredStock.length;
+  const totalItems = serverTotalPages && !hasStockFilters && serverTotalItems !== null
+    ? serverTotalItems
+    : filteredStock.length;
   const effectiveTotalPages = serverTotalPages || Math.max(1, Math.ceil(totalItems / pageSize));
 
   // Elementos a renderizar en la página actual
@@ -565,8 +331,11 @@ export default function Stock() {
     fetchStock(appliedFilters, newPage, pageSize);
   };
 
-  const handlePageSizeChange = (e) => {
-    const newLimit = Number(e.target.value) || 10;
+  const handlePageSizeChange = (newLimitOrEvent) => {
+    const newLimit =
+      typeof newLimitOrEvent === 'number'
+        ? newLimitOrEvent
+        : Number(newLimitOrEvent?.target?.value) || 10;
     setPageSize(newLimit);
     setCurrentPage(1);
     fetchStock(appliedFilters, 1, newLimit);
@@ -636,6 +405,8 @@ export default function Stock() {
   const [modalForm, setModalForm] = useState({
     id_marca: '',
     marcaText: '',
+    id_categoria: '',
+    categoriaText: '',
     id_modelo: '',
     modeloText: '',
   });
@@ -654,16 +425,34 @@ export default function Stock() {
     },
   });
 
-  // Memo para parámetros de búsqueda de modelos en el modal según la marca elegida
+  // Condición de desbloqueo del Embudo en el Modal (Paso 1: Requiere Marca, Categoría o ambas)
+  const isModalFunnelUnlocked = Boolean(
+    modalForm.id_marca || modalForm.marcaText || modalForm.id_categoria || modalForm.categoriaText
+  );
+
+  // Memo para parámetros de búsqueda de modelos en el modal según Marca y/o Categoría (solo modelos activos)
   const modalModelParams = useMemo(() => {
-    return modalForm.marcaText ? { marca: modalForm.marcaText } : null;
-  }, [modalForm.marcaText]);
+    const params = { activo: true };
+    if (modalForm.id_marca) {
+      params.id_marca = modalForm.id_marca;
+    } else if (modalForm.marcaText) {
+      params.marca = modalForm.marcaText;
+    }
+    if (modalForm.id_categoria) {
+      params.id_categoria = modalForm.id_categoria;
+    } else if (modalForm.categoriaText) {
+      params.categoria = modalForm.categoriaText;
+    }
+    return params;
+  }, [modalForm.id_marca, modalForm.marcaText, modalForm.id_categoria, modalForm.categoriaText]);
 
   const handleOpenCreateModal = () => {
     setServerError('');
     setModalForm({
       id_marca: '',
       marcaText: '',
+      id_categoria: '',
+      categoriaText: '',
       id_modelo: '',
       modeloText: '',
     });
@@ -681,6 +470,8 @@ export default function Stock() {
     setModalForm({
       id_marca: '',
       marcaText: '',
+      id_categoria: '',
+      categoriaText: '',
       id_modelo: '',
       modeloText: '',
     });
@@ -690,20 +481,55 @@ export default function Stock() {
     clearErrors();
   };
 
+  // Validación interceptada cuando faltan campos obligatorios
+  const onInvalidCreateStock = () => {
+    setServerError('Faltan completar campos obligatorios');
+  };
+
   const onSubmitCreateStock = async (data) => {
     try {
       setServerError('');
 
       let hasError = false;
-      if (!modalForm.id_marca) {
-        setError('id_marca', { type: 'manual', message: 'Debés seleccionar una marca en el Paso 1.' });
+      if (!isModalFunnelUnlocked || !modalForm.id_modelo) {
+        if (modalForm.modeloText && modalForm.modeloText.trim() !== '') {
+          setError('id_modelo', {
+            type: 'validate',
+            message: 'Debés seleccionar un modelo válido de la lista.',
+          });
+        }
         hasError = true;
       }
-      if (!modalForm.id_modelo) {
-        setError('id_modelo', { type: 'manual', message: 'Debés seleccionar un modelo en el Paso 2.' });
+
+      if (!data.talle) {
         hasError = true;
+      } else {
+        const talleNum = Number(data.talle);
+        if (isNaN(talleNum)) {
+          setError('talle', {
+            type: 'validate',
+            message: 'Ingresá un número válido.',
+          });
+          hasError = true;
+        } else if (talleNum < 0) {
+          setError('talle', {
+            type: 'validate',
+            message: 'No se permiten números negativos.',
+          });
+          hasError = true;
+        } else if (talleNum === 0) {
+          setError('talle', {
+            type: 'validate',
+            message: 'El talle debe ser mayor a 0.',
+          });
+          hasError = true;
+        }
       }
-      if (hasError) return;
+
+      if (hasError) {
+        setServerError('Faltan completar campos obligatorios');
+        return;
+      }
 
       const payload = {
         id_modelo: Number(modalForm.id_modelo),
@@ -712,7 +538,7 @@ export default function Stock() {
 
       await api.post('/stock', payload);
 
-      showToast(`Talle ${payload.talle} registrado exitosamente con stock inicial 0.`, 'success');
+      showToast(`Talle ${payload.talle} registrado exitosamente con stock inicial de 0.`, 'success');
       handleCloseCreateModal();
 
       // Recargar la tabla principal
@@ -782,16 +608,13 @@ export default function Stock() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Consulta de Stock e Inventario</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Visualización general de existencias por modelo y talle
-          </p>
         </div>
 
         {/* 1. Botón Primario Destacado: Registrar Talle (Independiente del buscador) */}
         <button
           type="button"
           onClick={handleOpenCreateModal}
-          className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2.5 rounded-lg shadow hover:shadow-md transition cursor-pointer shrink-0"
+          className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2.5 rounded-lg shadow hover:shadow-md transition cursor-pointer"
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
@@ -806,7 +629,7 @@ export default function Stock() {
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
         <span>
-          Para ingresar o egresar mercadería en el inventario físico, utilizá la pantalla de <strong>Movimientos</strong>. Los nuevos talles registrados se inicializan con stock 0.
+          Para ingresar o egresar mercadería en el inventario, utilizá la pantalla de <strong>Movimientos</strong>.
         </span>
       </div>
 
@@ -820,12 +643,13 @@ export default function Stock() {
         </div>
 
         <form onSubmit={handleConsultar} className="space-y-4">
-          {/* Fila de Filtros: Marca, Modelo, Talle, Cantidad */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. Filtro Previo Obligatorio: Marca (Paso inicial del Embudo) */}
+          {/* Fila 1: Filtro en Embudo (Paso 1: Marca y Categoría -> Paso 2: Modelo Dependiente) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* 1. Filtro Previo: Marca (Paso 1) */}
             <div>
               <SearchableAutocompleteInput
-                label="1. Marca (Paso inicial) *"
+                size="sm"
+                label="Marca"
                 endpoint="/marcas"
                 idField="id_marca"
                 nameField="nombre_marca"
@@ -848,24 +672,63 @@ export default function Stock() {
                     ...(val === '' ? { id_marca: '', id_modelo: '', modeloText: '' } : {}),
                   }));
                 }}
-                placeholder="Escribí para buscar marca..."
+                placeholder="Ej: Nike, Puma..."
                 emptyMessage="No se encontraron marcas para"
                 optionalLabel="-- Quitar filtro de marca --"
               />
             </div>
 
-            {/* 2. Buscador de Modelo Dependiente (Filtro acotado a la Marca) */}
+            {/* 2. Filtro Previo: Categoría (Paso 1) */}
             <div>
               <SearchableAutocompleteInput
-                label="2. Modelo de Zapato (Dependiente)"
+                size="sm"
+                label="Categoría"
+                endpoint="/categorias"
+                idField="id_categoria"
+                nameField="nombre_categoria"
+                idValue={formFilters.id_categoria}
+                textValue={formFilters.categoriaText}
+                onSelect={({ id, name }) => {
+                  setFormFilters((prev) => ({
+                    ...prev,
+                    id_categoria: id,
+                    categoriaText: name,
+                    // Al seleccionar o cambiar de categoría, se limpia el modelo dependiente
+                    id_modelo: '',
+                    modeloText: '',
+                  }));
+                }}
+                onTextChange={(val) => {
+                  setFormFilters((prev) => ({
+                    ...prev,
+                    categoriaText: val,
+                    ...(val === '' ? { id_categoria: '', id_modelo: '', modeloText: '' } : {}),
+                  }));
+                }}
+                placeholder="Ej: Running, Casual..."
+                emptyMessage="No se encontraron categorías para"
+                optionalLabel="-- Quitar filtro de categoría --"
+              />
+            </div>
+
+            {/* 3. Buscador de Modelo (Paso 2) */}
+            <div>
+              <SearchableAutocompleteInput
+                size="sm"
+                label="Modelo de zapato"
                 endpoint="/zapatos"
-                queryParams={formFilters.marcaText ? { marca: formFilters.marcaText } : undefined}
+                queryParams={modeloQueryParams}
                 idField="id_modelo"
                 nameField="nombre_modelo"
                 idValue={formFilters.id_modelo}
                 textValue={formFilters.modeloText}
-                disabled={!formFilters.marcaText && !formFilters.id_marca}
-                disabledPlaceholder="Seleccioná primero una marca..."
+                disabled={!isFunnelUnlocked}
+                disabledPlaceholder="Elegí primero una marca o categoría..."
+                formatOptionLabel={(item) =>
+                  item.marcas?.nombre_marca
+                    ? `${item.nombre_modelo} - ${item.marcas.nombre_marca}`
+                    : item.nombre_modelo
+                }
                 onSelect={({ id, name }) => {
                   setFormFilters((prev) => ({
                     ...prev,
@@ -881,16 +744,19 @@ export default function Stock() {
                   }));
                 }}
                 placeholder={
-                  formFilters.marcaText
-                    ? `Buscar modelo de ${formFilters.marcaText}...`
-                    : 'Seleccioná primero una marca...'
+                  isFunnelUnlocked
+                    ? 'Buscar modelo por nombre...'
+                    : 'Seleccioná primero una marca o categoría...'
                 }
                 emptyMessage="No se encontraron modelos para"
-                optionalLabel="-- Todos los modelos de la marca --"
+                optionalLabel="-- Todos los modelos de la marca/categoría --"
               />
             </div>
+          </div>
 
-            {/* 3. Buscador por Talle */}
+          {/* Fila 2: Filtros Complementarios por Talle y Cantidad */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-gray-100">
+            {/* Buscador por Talle */}
             <div>
               <label htmlFor="filter-talle" className="block text-xs font-semibold text-gray-700 mb-1">
                 Talle específico
@@ -918,10 +784,10 @@ export default function Stock() {
               />
             </div>
 
-            {/* 4. Buscador por Cantidad (Stock) */}
+            {/* Buscador por Cantidad (Stock) */}
             <div>
               <label htmlFor="filter-cantidad" className="block text-xs font-semibold text-gray-700 mb-1">
-                Cantidad en Stock
+                Cantidad en stock
               </label>
               <input
                 id="filter-cantidad"
@@ -947,35 +813,41 @@ export default function Stock() {
             </div>
           </div>
 
-          {/* Fila de Acciones: Información y Botones */}
+          {/* Fila 3 / Pie de Filtros: Total Inteligente y Botones de Acción */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-gray-100">
-            <div className="text-xs text-gray-500 font-medium">
-              Total encontrados: <span className="font-semibold text-gray-800">{totalItems}</span> registros
-            </div>
+            <TotalIndicator
+              total={totalItems}
+              totalGlobal={totalGlobal || stockList.length}
+              hasFilters={hasStockFilters}
+              singular="registro"
+              plural="registros"
+              gender="m"
+            />
 
-            <div className="flex items-center gap-2">
+            {/* Botones de Acción */}
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="submit"
+                disabled={loading}
+                className="inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg shadow-xs hover:shadow transition cursor-pointer text-sm whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <span>Buscar</span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleLimpiarFiltros}
                 disabled={loading}
-                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-100 text-gray-700 font-medium py-2 px-3.5 rounded-lg border border-gray-300 shadow-xs hover:shadow transition cursor-pointer text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-100 text-gray-700 font-medium py-2 px-3.5 rounded-lg border border-gray-300 shadow-xs hover:shadow transition cursor-pointer text-sm whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                 title="Restablecer filtros"
               >
                 <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
-                <span>Limpiar</span>
-              </button>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-5 rounded-lg shadow-xs hover:shadow transition cursor-pointer text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-                <span>Consultar</span>
+                <span>Limpiar filtros</span>
               </button>
             </div>
           </div>
@@ -1082,7 +954,7 @@ export default function Stock() {
                     {/* Columna: Talle */}
                     <td className="px-6 py-4 whitespace-nowrap text-sm">
                       <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                        Talle {formatTalle(item.talle)}
+                        {formatTalle(item.talle)}
                       </span>
                     </td>
 
@@ -1096,7 +968,7 @@ export default function Stock() {
                       ) : stockNum <= 3 ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
                           <span className="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
-                          {stockNum} {stockNum === 1 ? 'unidad' : 'unidades'} (Bajo Stock)
+                          {stockNum} {stockNum === 1 ? 'unidad' : 'unidades'} (Stock bajo)
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -1117,7 +989,7 @@ export default function Stock() {
                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                         </svg>
-                        <span>Eliminar (Error de Tipeo)</span>
+                        <span>Eliminar (error de tipeo)</span>
                       </button>
                     </td>
                   </tr>
@@ -1127,57 +999,16 @@ export default function Stock() {
           </tbody>
         </table>
 
-        {/* 2. Controles de Paginación */}
-        <div className="flex flex-col sm:flex-row items-center justify-between px-6 py-4 bg-gray-50 border-t border-gray-200 gap-3">
-          {/* Límite por página y contador de registros */}
-          <div className="flex items-center gap-3 text-xs text-gray-500">
-            <span>Mostrar</span>
-            <select
-              value={pageSize}
-              onChange={handlePageSizeChange}
-              className="border border-gray-300 rounded px-2 py-1 bg-white text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            >
-              <option value="10">10</option>
-              <option value="20">20</option>
-              <option value="50">50</option>
-            </select>
-            <span>registros por página</span>
-            <span className="text-gray-400">|</span>
-            <span>Total encontrados: <strong className="text-gray-700">{totalItems}</strong></span>
-          </div>
-
-          {/* Navegación Página Anterior / Siguiente */}
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => handlePageChange(currentPage - 1)}
-              disabled={currentPage <= 1 || loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
-              </svg>
-              <span>Anterior</span>
-            </button>
-
-            <span className="text-sm font-medium text-gray-600">
-              Página <span className="font-semibold text-gray-800">{currentPage}</span> de{' '}
-              <span className="font-semibold text-gray-800">{effectiveTotalPages}</span>
-            </span>
-
-            <button
-              type="button"
-              onClick={() => handlePageChange(currentPage + 1)}
-              disabled={currentPage >= effectiveTotalPages || loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
-            >
-              <span>Siguiente</span>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-          </div>
-        </div>
+        {/* 2. Controles de Paginación Unificada */}
+        <Pagination
+          currentPage={currentPage}
+          totalPages={effectiveTotalPages}
+          totalItems={totalItems}
+          itemsPerPage={pageSize}
+          onPageChange={handlePageChange}
+          onLimitChange={handlePageSizeChange}
+          disabled={loading}
+        />
       </div>
 
       {/* 2. MODAL DEDICADO: Registrar Talle de Zapato (React Hook Form) */}
@@ -1196,7 +1027,7 @@ export default function Stock() {
                 <svg className="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
                 </svg>
-                <span>Registrar Talle de Zapato</span>
+                <span>Registrar Talle</span>
               </h2>
               <button
                 type="button"
@@ -1210,9 +1041,9 @@ export default function Stock() {
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSubmit(onSubmitCreateStock)} className="p-6">
+            <form onSubmit={handleSubmit(onSubmitCreateStock, onInvalidCreateStock)} noValidate className="p-6">
               {serverError && (
-                <div className="mb-4 p-3 bg-red-50 border-l-4 border-red-500 text-red-700 text-sm rounded flex items-start gap-2">
+                <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-start gap-2">
                   <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
@@ -1220,48 +1051,87 @@ export default function Stock() {
                 </div>
               )}
 
-              {/* Paso 1: Filtro de Marca (Typeahead, 3 sugerencias) */}
-              <div className="mb-4">
-                <SearchableAutocompleteInput
-                  label="Paso 1: Seleccionar Marca"
-                  required
-                  endpoint="/marcas"
-                  idField="id_marca"
-                  nameField="nombre_marca"
-                  idValue={modalForm.id_marca}
-                  textValue={modalForm.marcaText}
-                  onSelect={({ id, name }) => {
-                    setModalForm((prev) => ({
-                      ...prev,
-                      id_marca: id,
-                      marcaText: name,
-                      id_modelo: '',
-                      modeloText: '',
-                    }));
-                    clearErrors(['id_marca', 'id_modelo']);
-                    setServerError('');
-                  }}
-                  onTextChange={(val) => {
-                    setModalForm((prev) => ({
-                      ...prev,
-                      marcaText: val,
-                      ...(val === '' ? { id_marca: '', id_modelo: '', modeloText: '' } : {}),
-                    }));
-                    if (val === '') {
+              {/* Paso 1: Filtros Previos (Marca y/o Categoría) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                <div>
+                  <SearchableAutocompleteInput
+                    label="Marca"
+                    endpoint="/marcas"
+                    idField="id_marca"
+                    nameField="nombre_marca"
+                    idValue={modalForm.id_marca}
+                    textValue={modalForm.marcaText}
+                    onSelect={({ id, name }) => {
+                      setModalForm((prev) => ({
+                        ...prev,
+                        id_marca: id,
+                        marcaText: name,
+                        // Al seleccionar o cambiar de marca, se limpia el modelo dependiente
+                        id_modelo: '',
+                        modeloText: '',
+                      }));
                       clearErrors(['id_marca', 'id_modelo']);
-                    }
-                  }}
-                  placeholder="Buscar marca (ej: Nike, Adidas)..."
-                  emptyMessage="No se encontraron marcas para"
-                  error={errors.id_marca?.message}
-                  maxSuggestions={3}
-                />
+                      setServerError('');
+                    }}
+                    onTextChange={(val) => {
+                      setModalForm((prev) => ({
+                        ...prev,
+                        marcaText: val,
+                        ...(val === '' ? { id_marca: '', id_modelo: '', modeloText: '' } : {}),
+                      }));
+                      if (val === '') {
+                        clearErrors(['id_marca', 'id_modelo']);
+                      }
+                    }}
+                    placeholder="Ej: Nike, Adidas..."
+                    emptyMessage="No se encontraron marcas para"
+                    optionalLabel="-- Quitar filtro de marca --"
+                    maxSuggestions={3}
+                  />
+                </div>
+
+                <div>
+                  <SearchableAutocompleteInput
+                    label="Categoría"
+                    endpoint="/categorias"
+                    idField="id_categoria"
+                    nameField="nombre_categoria"
+                    idValue={modalForm.id_categoria}
+                    textValue={modalForm.categoriaText}
+                    onSelect={({ id, name }) => {
+                      setModalForm((prev) => ({
+                        ...prev,
+                        id_categoria: id,
+                        categoriaText: name,
+                        // Al seleccionar o cambiar de categoría, se limpia el modelo dependiente
+                        id_modelo: '',
+                        modeloText: '',
+                      }));
+                      clearErrors(['id_categoria', 'id_modelo']);
+                      setServerError('');
+                    }}
+                    onTextChange={(val) => {
+                      setModalForm((prev) => ({
+                        ...prev,
+                        categoriaText: val,
+                        ...(val === '' ? { id_categoria: '', id_modelo: '', modeloText: '' } : {}),
+                      }));
+                      if (val === '') {
+                        clearErrors(['id_categoria', 'id_modelo']);
+                      }
+                    }}
+                    placeholder="Ej: Running, Casual..."
+                    emptyMessage="No se encontraron categorías para"
+                    optionalLabel="-- Quitar filtro de categoría --"
+                    maxSuggestions={3}
+                  />
+                </div>
               </div>
 
-              {/* Paso 2: Modelo acotado a la Marca (Typeahead, 3 sugerencias) */}
+              {/* Paso 2: Modelo acotado a la Marca y/o Categoría (Typeahead, 3 sugerencias) */}
               <div className="mb-4">
                 <SearchableAutocompleteInput
-                  label="Paso 2: Seleccionar Modelo"
+                  label="Modelo"
                   required
                   endpoint="/zapatos"
                   queryParams={modalModelParams}
@@ -1269,8 +1139,13 @@ export default function Stock() {
                   nameField="nombre_modelo"
                   idValue={modalForm.id_modelo}
                   textValue={modalForm.modeloText}
-                  disabled={!modalForm.id_marca && !modalForm.marcaText}
-                  disabledPlaceholder="Seleccioná primero una marca en el Paso 1..."
+                  disabled={!isModalFunnelUnlocked}
+                  disabledPlaceholder="Elegí primero una marca o categoría..."
+                  formatOptionLabel={(item) =>
+                    item.marcas?.nombre_marca
+                      ? `${item.nombre_modelo} - ${item.marcas.nombre_marca}`
+                      : item.nombre_modelo
+                  }
                   onSelect={({ id, name }) => {
                     setModalForm((prev) => ({
                       ...prev,
@@ -1288,20 +1163,22 @@ export default function Stock() {
                     }));
                   }}
                   placeholder={
-                    modalForm.marcaText
-                      ? `Buscar modelo de ${modalForm.marcaText}...`
-                      : 'Seleccioná primero una marca en el Paso 1...'
+                    isModalFunnelUnlocked
+                      ? 'Buscar modelo por nombre...'
+                      : 'Elegí primero una marca o categoría...'
                   }
                   emptyMessage="No se encontraron modelos para"
-                  error={errors.id_modelo?.message}
                   maxSuggestions={3}
                 />
+                {errors.id_modelo && errors.id_modelo.type !== 'required' && (
+                  <p className="text-red-500 text-xs mt-1">{errors.id_modelo.message}</p>
+                )}
               </div>
 
               {/* Paso 3: El Talle */}
               <div className="mb-4">
-                <label htmlFor="modal_talle" className="block text-xs font-semibold text-gray-700 mb-1">
-                  Paso 3: Talle Físico <span className="text-red-500">*</span>
+                <label htmlFor="modal_talle" className="block text-sm font-semibold text-gray-700 mb-1">
+                  Talle específico <span className="text-red-500">*</span>
                 </label>
                 <input
                   id="modal_talle"
@@ -1313,14 +1190,17 @@ export default function Stock() {
                   {...register('talle', {
                     required: 'El talle es obligatorio.',
                     validate: (val) => {
+                      if (val === '' || val === null || val === undefined) return true;
                       const num = Number(val);
-                      if (isNaN(num) || num <= 0) return 'El talle debe ser un número mayor a 0.';
+                      if (isNaN(num)) return 'Ingresá un número válido.';
+                      if (num < 0) return 'No se permiten números negativos.';
+                      if (num === 0) return 'El talle debe ser mayor a 0.';
                       return true;
                     },
                   })}
                   onInvalid={(e) => {
-                    if (e.target.validity.rangeUnderflow || e.target.validity.valueMissing) {
-                      e.target.setCustomValidity('El talle debe ser un número mayor a 0.');
+                    if (e.target.validity.rangeUnderflow) {
+                      e.target.setCustomValidity('No se permiten números negativos ni cero.');
                     } else if (e.target.validity.badInput) {
                       e.target.setCustomValidity('Ingresá un número válido.');
                     } else {
@@ -1332,14 +1212,10 @@ export default function Stock() {
                     clearErrors('talle');
                     setServerError('');
                   }}
-                  className={`w-full px-3.5 py-2.5 border rounded-lg text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 transition ${
-                    errors.talle
-                      ? 'border-red-500 focus:ring-red-200'
-                      : 'border-gray-300 focus:ring-blue-200 focus:border-blue-600'
-                  }`}
+                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
                 />
-                {errors.talle && (
-                  <p className="text-xs text-red-600 mt-1 font-medium">{errors.talle.message}</p>
+                {errors.talle && errors.talle.type !== 'required' && (
+                  <p className="text-red-500 text-xs mt-1">{errors.talle.message}</p>
                 )}
               </div>
 
@@ -1349,7 +1225,7 @@ export default function Stock() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
                 <span>
-                  <strong>Regla de negocio:</strong> El talle se registrará con <strong>stock inicial 0</strong>. El ingreso de cajas o unidades físicas se gestionará posteriormente desde la pantalla de <strong>Movimientos</strong>.
+                  <strong>Regla de negocio:</strong> El talle se registrará con <strong>stock inicial de 0</strong>. El ingreso de unidades se gestionará desde la pantalla de <strong>Movimientos</strong>.
                 </span>
               </div>
 
@@ -1374,7 +1250,7 @@ export default function Stock() {
                       <span>Guardando...</span>
                     </>
                   ) : (
-                    <span>Guardar</span>
+                    <span>Guardar Talle</span>
                   )}
                 </button>
               </div>

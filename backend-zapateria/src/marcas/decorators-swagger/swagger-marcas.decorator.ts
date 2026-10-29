@@ -24,7 +24,7 @@ export function DocCrearMarca() {
 
 export function DocListarMarcas() {
   return applyDecorators(
-    ApiOperation({ summary: 'Obtener todas las marcas con paginación' }),
+    ApiOperation({ summary: 'Listar todas las marcas con paginación' }),
     ApiQuery({
       name: 'page',
       required: false,
@@ -49,7 +49,7 @@ export function DocListarMarcas() {
 
 export function DocObtenerMarca() {
   return applyDecorators(
-    ApiOperation({ summary: 'Buscar una marca por su ID' }),
+    ApiOperation({ summary: 'Obtener una marca por su ID' }),
     ApiResponse({ status: 200, description: 'Marca encontrada' }),
     ApiResponse({ status: 404, description: 'Marca no encontrada' }),
   );
@@ -83,7 +83,7 @@ export function DocInactivarZapatos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Inactivar (baja lógica) todos los zapatos asociados a esta marca',
+        'Inactivar todos los zapatos asociados a esta marca (marca_Activa: false)',
     }),
     ApiResponse({
       status: 200,
@@ -98,7 +98,7 @@ export function DocActivarZapatos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Activar (reactivación masiva) de todos los zapatos asociados a esta marca',
+        'Reactivar todos los zapatos asociados a esta marca (marca_Activa: true)',
     }),
     ApiResponse({ status: 200, description: 'Zapatos reactivados exitosamente' }),
     ApiResponse({ status: 404, description: 'Marca no encontrada' }),

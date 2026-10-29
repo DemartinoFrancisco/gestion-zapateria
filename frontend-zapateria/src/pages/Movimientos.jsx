@@ -1,5 +1,8 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../api/axiosConfig';
+import SearchableAutocompleteInput from '../components/SearchableAutocompleteInput';
+import Pagination from '../components/Pagination';
+import TotalIndicator from '../components/TotalIndicator';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Formateadores auxiliares
@@ -28,306 +31,6 @@ function formatFechaHora(fechaStr) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Componente: SearchableFilterInput
-// Input de texto con autocompletado en tiempo real que consulta al backend al tipear,
-// limita las sugerencias a un máximo de 3 resultados
-// y gestiona el guardado del ID numérico para el filtro dependiente.
-// ─────────────────────────────────────────────────────────────────────────────
-function SearchableFilterInput({
-  label,
-  required = false,
-  endpoint = null,
-  queryParams = null,
-  idField = 'id',
-  nameField = 'name',
-  options = [],
-  idValue = '',
-  textValue = '',
-  onSelect,
-  onTextChange,
-  placeholder = 'Buscar...',
-  disabledPlaceholder = 'Seleccioná primero una marca...',
-  emptyMessage = 'No se encontraron resultados para',
-  disabled = false,
-  optionalLabel = 'Ver todos / Quitar filtro',
-  maxSuggestions = 3,
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [suggestions, setSuggestions] = useState([]);
-  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
-  const containerRef = useRef(null);
-  const debounceTimerRef = useRef(null);
-  const abortControllerRef = useRef(null);
-
-  // Consulta al backend y filtra hasta un máximo de 3 sugerencias
-  const fetchSuggestions = useCallback(
-    async (queryText) => {
-      if (!endpoint || disabled) return;
-
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      abortControllerRef.current = new AbortController();
-
-      setLoadingSuggestions(true);
-      try {
-        const params = {
-          limit: 100,
-          ...(queryParams || {}),
-        };
-
-        const res = await api.get(endpoint, {
-          params,
-          signal: abortControllerRef.current.signal,
-        });
-
-        const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
-        const term = (queryText || '').trim().toLowerCase();
-
-        const filtered = term
-          ? list.filter((item) => {
-              const nameVal = item[nameField] ? String(item[nameField]).toLowerCase() : '';
-              const idVal = item[idField] !== undefined ? String(item[idField]) : '';
-              return nameVal.includes(term) || idVal.includes(term);
-            })
-          : list;
-
-        // Limitar a un máximo de 3 resultados
-        const top3 = filtered.slice(0, maxSuggestions).map((item) => ({
-          id: item[idField],
-          name: item[nameField],
-          extra: item.marcas?.nombre_marca ? `Marca: ${item.marcas.nombre_marca}` : null,
-        }));
-
-        setSuggestions(top3);
-      } catch (err) {
-        if (err.name !== 'CanceledError' && err.code !== 'ERR_CANCELED') {
-          console.error(`Error al consultar ${endpoint}:`, err);
-        }
-      } finally {
-        setLoadingSuggestions(false);
-      }
-    },
-    [endpoint, queryParams, disabled, idField, nameField, maxSuggestions]
-  );
-
-  const localFilteredOptions = useMemo(() => {
-    if (endpoint) return [];
-    const term = (textValue || '').trim().toLowerCase();
-    const filtered = !term
-      ? options
-      : options.filter((opt) => {
-          const matchName = opt.name?.toLowerCase().includes(term);
-          const matchId = String(opt.id).includes(term);
-          return matchName || matchId;
-        });
-    return filtered.slice(0, maxSuggestions);
-  }, [endpoint, options, textValue, maxSuggestions]);
-
-  const activeOptions = endpoint ? suggestions : localFilteredOptions;
-
-  // Manejo de clic fuera del componente para cerrar el menú desplegable
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (containerRef.current && !containerRef.current.contains(event.target)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-      if (abortControllerRef.current) abortControllerRef.current.abort();
-    };
-  }, []);
-
-  const handleInputChange = (e) => {
-    if (disabled) return;
-    const val = e.target.value;
-    onTextChange(val);
-    setIsOpen(true);
-
-    if (idValue) {
-      onSelect({ id: '', name: val });
-    }
-
-    if (endpoint) {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-      debounceTimerRef.current = setTimeout(() => {
-        fetchSuggestions(val);
-      }, 150);
-    }
-  };
-
-  const handleFocus = () => {
-    if (disabled) return;
-    setIsOpen(true);
-    if (endpoint) {
-      fetchSuggestions(textValue);
-    }
-  };
-
-  const handleToggle = () => {
-    if (disabled) return;
-    const nextState = !isOpen;
-    setIsOpen(nextState);
-    if (nextState && endpoint) {
-      fetchSuggestions(textValue);
-    }
-  };
-
-  const handleSelectOption = (opt) => {
-    if (opt && opt.id !== undefined && opt.id !== '') {
-      onSelect({ id: Number(opt.id), name: opt.name });
-    } else {
-      onSelect({ id: '', name: '' });
-    }
-    setIsOpen(false);
-  };
-
-  const handleClear = (e) => {
-    e.stopPropagation();
-    onSelect({ id: '', name: '' });
-    onTextChange('');
-    setIsOpen(false);
-  };
-
-  return (
-    <div className="relative" ref={containerRef}>
-      <label className="block text-xs font-semibold text-gray-700 mb-1">
-        {label} {required && <span className="text-red-500">*</span>}
-      </label>
-
-      <div className="relative">
-        <input
-          type="text"
-          autoComplete="off"
-          disabled={disabled}
-          value={disabled ? '' : textValue}
-          placeholder={disabled ? disabledPlaceholder : placeholder}
-          onFocus={handleFocus}
-          onChange={handleInputChange}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setIsOpen(false);
-            }
-          }}
-          className={`w-full pl-3 pr-14 py-2 border rounded-lg text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition ${
-            disabled
-              ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed italic'
-              : 'border-gray-300 bg-white cursor-text'
-          }`}
-        />
-
-        {/* Botones de acción: Limpiar y Flecha */}
-        <div className="absolute inset-y-0 right-0 pr-2 flex items-center gap-1">
-          {textValue && !disabled && (
-            <button
-              type="button"
-              onClick={handleClear}
-              className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100 cursor-pointer transition"
-              title="Limpiar"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          )}
-
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={handleToggle}
-            className={`p-1 transition ${
-              disabled ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-gray-600 cursor-pointer'
-            }`}
-            tabIndex={-1}
-            title={isOpen ? 'Cerrar sugerencias' : 'Ver sugerencias'}
-          >
-            <svg
-              className={`w-4 h-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      {/* Menú Desplegable con opciones filtradas (Máximo 3 sugerencias) */}
-      {isOpen && !disabled && (
-        <div className="absolute z-50 mt-1 w-full bg-white rounded-lg shadow-xl border border-gray-200 max-h-56 overflow-y-auto py-1">
-          {/* Opción de deselección rápida */}
-          {(idValue || textValue) && (
-            <div
-              onClick={() => handleSelectOption(null)}
-              className="px-3.5 py-1.5 text-xs cursor-pointer text-gray-500 hover:bg-gray-100 border-b border-gray-100 flex items-center justify-between transition-colors italic"
-            >
-              <span>{optionalLabel}</span>
-              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </div>
-          )}
-
-          {loadingSuggestions ? (
-            <div className="px-4 py-3 text-xs text-gray-500 text-center italic flex items-center justify-center gap-2">
-              <div className="w-3.5 h-3.5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-              <span>Consultando sugerencias...</span>
-            </div>
-          ) : activeOptions.length === 0 ? (
-            <div className="px-4 py-3 text-xs text-gray-500 text-center italic">
-              {emptyMessage} "{textValue}"
-            </div>
-          ) : (
-            activeOptions.map((opt) => {
-              const isSelected =
-                (idValue && String(opt.id) === String(idValue)) ||
-                (textValue && opt.name.toLowerCase() === textValue.trim().toLowerCase());
-              return (
-                <div
-                  key={opt.id}
-                  onClick={() => handleSelectOption(opt)}
-                  className={`px-3.5 py-2 text-xs cursor-pointer flex items-center justify-between transition-colors ${
-                    isSelected
-                      ? 'bg-blue-50 text-blue-700 font-semibold'
-                      : 'text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  <div className="flex flex-col truncate pr-2">
-                    <span className="truncate font-medium">{opt.name}</span>
-                    {opt.extra && (
-                      <span className="text-[11px] text-gray-400">{opt.extra}</span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                    <span className="text-[11px] text-gray-400 font-mono">
-                      (ID: {opt.id})
-                    </span>
-                    {isSelected && (
-                      <svg className="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                      </svg>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Pantalla Principal: Movimientos (Historial Inmutable de Auditoría)
 // ─────────────────────────────────────────────────────────────────────────────
 export default function Movimientos() {
@@ -344,11 +47,13 @@ export default function Movimientos() {
   const [movimientosList, setMovimientosList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
+  const [totalGlobal, setTotalGlobal] = useState(null);
 
   // Paginación
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [serverLastPage, setServerLastPage] = useState(null);
+  const [serverTotalItems, setServerTotalItems] = useState(null);
 
   // Toast flotante de notificaciones
   const [toast, setToast] = useState(null);
@@ -362,7 +67,7 @@ export default function Movimientos() {
 
   // ───────────────────────────────────────────────────────────────────────────
   // Estados de Filtros de Búsqueda
-  // Guarda tanto el ID como el texto para permitir búsquedas por texto parcial
+  // Guarda tanto el ID numérico como el texto de búsqueda
   // ───────────────────────────────────────────────────────────────────────────
   const [formFilters, setFormFilters] = useState({
     id_marca: '',
@@ -390,14 +95,37 @@ export default function Movimientos() {
     tipo: '',
   });
 
+  // Condición de desbloqueo del Embudo (Paso 1: Requiere Marca, Categoría o ambas)
+  const isFunnelUnlocked = Boolean(
+    formFilters.id_marca || formFilters.marcaText || formFilters.id_categoria || formFilters.categoriaText
+  );
+
+  // Parámetros dinámicos para acotar sugerencias del modelo en Paso 2
+  const modeloQueryParams = useMemo(() => {
+    const params = {};
+    if (formFilters.id_marca) {
+      params.id_marca = formFilters.id_marca;
+    } else if (formFilters.marcaText) {
+      params.marca = formFilters.marcaText;
+    }
+    if (formFilters.id_categoria) {
+      params.id_categoria = formFilters.id_categoria;
+    } else if (formFilters.categoriaText) {
+      params.categoria = formFilters.categoriaText;
+    }
+    return params;
+  }, [formFilters.id_marca, formFilters.marcaText, formFilters.id_categoria, formFilters.categoriaText]);
+
   // ───────────────────────────────────────────────────────────────────────────
   // Estado del Modal "Registrar Movimiento"
-  // Implementa Embudo Obligatorio: Marca (Paso inicial) -> Modelo (Dependiente)
+  // Implementa Embudo Flexible: Marca y/o Categoría (Paso 1) -> Modelo (Paso 2)
   // ───────────────────────────────────────────────────────────────────────────
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalForm, setModalForm] = useState({
     id_marca: '',
     marcaText: '',
+    id_categoria: '',
+    categoriaText: '',
     id_modelo: '',
     modeloText: '',
     id_inventario: '',
@@ -409,6 +137,28 @@ export default function Movimientos() {
   const [loadingModalTalles, setLoadingModalTalles] = useState(false);
   const [modalSubmitting, setModalSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [modalErrors, setModalErrors] = useState({});
+
+  // Condición de desbloqueo del Embudo en el Modal (Paso 1: Requiere Marca, Categoría o ambas)
+  const isModalFunnelUnlocked = Boolean(
+    modalForm.id_marca || modalForm.marcaText || modalForm.id_categoria || modalForm.categoriaText
+  );
+
+  // Parámetros acotados para buscar modelos en el modal según Marca y/o Categoría (solo activos)
+  const modalModelParams = useMemo(() => {
+    const params = { activo: true };
+    if (modalForm.id_marca) {
+      params.id_marca = modalForm.id_marca;
+    } else if (modalForm.marcaText) {
+      params.marca = modalForm.marcaText;
+    }
+    if (modalForm.id_categoria) {
+      params.id_categoria = modalForm.id_categoria;
+    } else if (modalForm.categoriaText) {
+      params.categoria = modalForm.categoriaText;
+    }
+    return params;
+  }, [modalForm.id_marca, modalForm.marcaText, modalForm.id_categoria, modalForm.categoriaText]);
 
   // ───────────────────────────────────────────────────────────────────────────
   // Consulta de Movimientos al Backend (Axios)
@@ -420,7 +170,7 @@ export default function Movimientos() {
   // 5. General                          -> GET /movimientos (con params de paginación/fechas/tipo)
   // ───────────────────────────────────────────────────────────────────────────
   const fetchMovimientos = useCallback(
-    async (filtersToUse = appliedFilters, pageToFetch = 1, limitToUse = pageSize) => {
+    async (filtersToUse = appliedFilters, pageToFetch = 1, _limitToUse = pageSize) => {
       try {
         setLoading(true);
         setFetchError(null);
@@ -429,8 +179,8 @@ export default function Movimientos() {
         let isServerPaginated = false;
 
         // Resolver posible ID a partir de texto incompleto si el usuario no hizo clic en la opción
-        let targetMarcaId = filtersToUse.id_marca;
-        if (!targetMarcaId && filtersToUse.marcaText && filtersToUse.marcaText.trim() !== '') {
+        let targetMarcaId = filtersToUse?.id_marca ? Number(filtersToUse.id_marca) : undefined;
+        if (!targetMarcaId && filtersToUse?.marcaText && filtersToUse.marcaText.trim() !== '') {
           const term = filtersToUse.marcaText.trim().toLowerCase();
           const match =
             marcasList.find((m) => m.nombre_marca.toLowerCase() === term) ||
@@ -438,8 +188,8 @@ export default function Movimientos() {
           if (match) targetMarcaId = match.id_marca;
         }
 
-        let targetCategoriaId = filtersToUse.id_categoria;
-        if (!targetCategoriaId && filtersToUse.categoriaText && filtersToUse.categoriaText.trim() !== '') {
+        let targetCategoriaId = filtersToUse?.id_categoria ? Number(filtersToUse.id_categoria) : undefined;
+        if (!targetCategoriaId && filtersToUse?.categoriaText && filtersToUse.categoriaText.trim() !== '') {
           const term = filtersToUse.categoriaText.trim().toLowerCase();
           const match =
             categoriasList.find((c) => c.nombre_categoria.toLowerCase() === term) ||
@@ -447,8 +197,8 @@ export default function Movimientos() {
           if (match) targetCategoriaId = match.id_categoria;
         }
 
-        let targetModeloId = filtersToUse.id_modelo;
-        if (!targetModeloId && filtersToUse.modeloText && filtersToUse.modeloText.trim() !== '') {
+        let targetModeloId = filtersToUse?.id_modelo ? Number(filtersToUse.id_modelo) : undefined;
+        if (!targetModeloId && filtersToUse?.modeloText && filtersToUse.modeloText.trim() !== '') {
           const term = filtersToUse.modeloText.trim().toLowerCase();
           const match =
             zapatosList.find((z) => z.nombre_modelo.toLowerCase() === term) ||
@@ -456,7 +206,7 @@ export default function Movimientos() {
           if (match) targetModeloId = match.id_modelo;
         }
 
-        if (filtersToUse.id_inventario) {
+        if (filtersToUse?.id_inventario) {
           // Endpoint: GET /movimientos/inventario/{id_inventario}
           response = await api.get(`/movimientos/inventario/${filtersToUse.id_inventario}`);
         } else if (targetModeloId) {
@@ -470,19 +220,21 @@ export default function Movimientos() {
           response = await api.get(`/movimientos/marca/${targetMarcaId}`);
         } else {
           // Endpoint: GET /movimientos (listado general con paginación y filtros nativos)
+          const activeLimit = _limitToUse || pageSize || 10;
           const params = {
-            page: Number(pageToFetch),
-            limit: Number(limitToUse),
+            page: Number(pageToFetch || 1),
+            limit: Number(activeLimit),
           };
-          if (filtersToUse.fechaDesde) params.fechaDesde = filtersToUse.fechaDesde;
-          if (filtersToUse.fechaHasta) params.fechaHasta = filtersToUse.fechaHasta;
-          if (filtersToUse.tipo) params.tipo = filtersToUse.tipo;
+          if (filtersToUse?.fechaDesde) params.fechaDesde = filtersToUse.fechaDesde;
+          if (filtersToUse?.fechaHasta) params.fechaHasta = filtersToUse.fechaHasta;
+          if (filtersToUse?.tipo) params.tipo = filtersToUse.tipo;
 
           response = await api.get('/movimientos', { params });
 
           if (response.data?.meta?.lastPage) {
             isServerPaginated = true;
             setServerLastPage(response.data.meta.lastPage);
+            setServerTotalItems(response.data.meta.total);
           }
         }
 
@@ -544,7 +296,10 @@ export default function Movimientos() {
           const movData = Array.isArray(resMovimientos.data)
             ? resMovimientos.data
             : resMovimientos.data?.data || [];
+          const totalMov = resMovimientos.data?.meta?.total ?? movData.length;
           setMovimientosList(movData);
+          setTotalGlobal((prev) => (prev === null ? totalMov : prev));
+          setServerTotalItems(totalMov);
           if (resMovimientos.data?.meta?.lastPage) {
             setServerLastPage(resMovimientos.data.meta.lastPage);
           }
@@ -669,7 +424,24 @@ export default function Movimientos() {
   // ───────────────────────────────────────────────────────────────────────────
   // Cálculo de Paginación (Soporta meta del servidor o paginación local)
   // ───────────────────────────────────────────────────────────────────────────
-  const totalItems = filteredMovimientos.length;
+  const hasMovimientosFilters = Boolean(
+    appliedFilters.id_marca ||
+    appliedFilters.marcaText?.trim() ||
+    appliedFilters.id_categoria ||
+    appliedFilters.categoriaText?.trim() ||
+    appliedFilters.id_modelo ||
+    appliedFilters.modeloText?.trim() ||
+    appliedFilters.id_inventario ||
+    appliedFilters.fechaDesde ||
+    appliedFilters.fechaHasta ||
+    appliedFilters.tipo
+  );
+
+  const totalItems = serverLastPage && !hasMovimientosFilters && serverTotalItems !== null
+    ? serverTotalItems
+    : (serverTotalItems !== null && (appliedFilters.fechaDesde || appliedFilters.fechaHasta || appliedFilters.tipo) && !appliedFilters.marcaText && !appliedFilters.categoriaText && !appliedFilters.modeloText
+      ? serverTotalItems
+      : filteredMovimientos.length);
   const effectiveTotalPages = serverLastPage || Math.max(1, Math.ceil(totalItems / pageSize));
 
   const paginatedItems = useMemo(() => {
@@ -688,8 +460,11 @@ export default function Movimientos() {
     }
   };
 
-  const handlePageSizeChange = (e) => {
-    const newLimit = Number(e.target.value) || 10;
+  const handlePageSizeChange = (newLimitOrEvent) => {
+    const newLimit =
+      typeof newLimitOrEvent === 'number'
+        ? newLimitOrEvent
+        : Number(newLimitOrEvent?.target?.value) || 10;
     setPageSize(newLimit);
     setCurrentPage(1);
     fetchMovimientos(appliedFilters, 1, newLimit);
@@ -730,6 +505,8 @@ export default function Movimientos() {
     setModalForm({
       id_marca: '',
       marcaText: '',
+      id_categoria: '',
+      categoriaText: '',
       id_modelo: '',
       modeloText: '',
       id_inventario: '',
@@ -739,6 +516,7 @@ export default function Movimientos() {
     });
     setModalTalles([]);
     setModalError('');
+    setModalErrors({});
     setIsModalOpen(true);
   };
 
@@ -746,6 +524,7 @@ export default function Movimientos() {
     if (!modalSubmitting) {
       setIsModalOpen(false);
       setModalError('');
+      setModalErrors({});
     }
   };
 
@@ -777,7 +556,35 @@ export default function Movimientos() {
     }
   };
 
-  // Manejador del paso 2 en el modal: Selección de Modelo (Dependiente)
+  // Manejador del paso 1 en el modal: Selección de Categoría
+  const handleModalSelectCategoria = (opt) => {
+    const catId = opt?.id || '';
+    const catNombre = opt?.name || '';
+    setModalForm((prev) => ({
+      ...prev,
+      id_categoria: catId,
+      categoriaText: catNombre,
+      // Al cambiar la categoría, se limpia el modelo dependiente y sus talles
+      id_modelo: '',
+      modeloText: '',
+      id_inventario: '',
+    }));
+    setModalTalles([]);
+    setModalError('');
+  };
+
+  const handleModalCategoriaTextChange = (val) => {
+    setModalForm((prev) => ({
+      ...prev,
+      categoriaText: val,
+      ...(val === '' ? { id_categoria: '', id_modelo: '', modeloText: '', id_inventario: '' } : {}),
+    }));
+    if (val === '') {
+      setModalTalles([]);
+    }
+  };
+
+  // Manejador del paso 2 en el modal: Selección de Modelo (Dependiente de Marca y/o Categoría)
   const handleModalSelectModelo = async (opt) => {
     const modeloId = opt?.id || '';
     const modeloNombre = opt?.name || '';
@@ -834,31 +641,62 @@ export default function Movimientos() {
   const handleSubmitMovimiento = async (e) => {
     e.preventDefault();
     setModalError('');
+    const newErrors = {};
+    let missingRequired = false;
 
-    if (!modalForm.id_marca && !modalForm.marcaText) {
-      setModalError('Debés seleccionar una marca primero.');
-      return;
+    // Verificar Paso 1 y Paso 2: Modelo
+    if (!isModalFunnelUnlocked || !modalForm.id_modelo) {
+      missingRequired = true;
+      if (modalForm.modeloText && modalForm.modeloText.trim() !== '') {
+        newErrors.id_modelo = {
+          type: 'validate',
+          message: 'Debés seleccionar un modelo válido de la lista.',
+        };
+      }
     }
-    if (!modalForm.id_modelo) {
-      setModalError('Debés seleccionar un modelo de zapato.');
-      return;
-    }
+
+    // Verificar Paso 3: Talle
     if (!modalForm.id_inventario) {
-      setModalError('Debés seleccionar un talle específico.');
-      return;
+      missingRequired = true;
     }
-    const cantNum = Number(modalForm.cantidad);
-    if (isNaN(cantNum) || cantNum < 1) {
-      setModalError('La cantidad debe ser un número entero mayor o igual a 1.');
+
+    // Verificar Paso 4: Cantidad
+    if (!modalForm.cantidad || String(modalForm.cantidad).trim() === '') {
+      missingRequired = true;
+    } else {
+      const cantNum = Number(modalForm.cantidad);
+      if (isNaN(cantNum)) {
+        newErrors.cantidad = { type: 'validate', message: 'Ingresá un número válido.' };
+      } else if (cantNum < 0) {
+        newErrors.cantidad = { type: 'validate', message: 'No se permiten números negativos.' };
+      } else if (cantNum === 0) {
+        newErrors.cantidad = { type: 'validate', message: 'La cantidad debe ser mayor a 0.' };
+      } else if (!Number.isInteger(cantNum)) {
+        newErrors.cantidad = { type: 'validate', message: 'La cantidad debe ser un número entero.' };
+      } else if (modalForm.tipo === 'SALIDA' && selectedModalTalle && cantNum > selectedModalTalle.stock_actual) {
+        newErrors.cantidad = {
+          type: 'validate',
+          message: `Supera el stock disponible (${selectedModalTalle.stock_actual} un.).`,
+        };
+      }
+    }
+
+    // Verificar Paso 6: Observación
+    if (modalForm.observacion && modalForm.observacion.length > 50) {
+      newErrors.observacion = {
+        type: 'validate',
+        message: 'La observación no puede superar los 50 caracteres.',
+      };
+    }
+
+    if (missingRequired || Object.keys(newErrors).length > 0) {
+      setModalError('Faltan completar campos obligatorios');
+      setModalErrors(newErrors);
       return;
     }
 
-    if (modalForm.tipo === 'SALIDA' && selectedModalTalle && cantNum > selectedModalTalle.stock_actual) {
-      setModalError(
-        `Stock insuficiente para salida. Stock actual: ${selectedModalTalle.stock_actual}, solicitado: ${cantNum}`
-      );
-      return;
-    }
+    setModalErrors({});
+    const cantNum = Number(modalForm.cantidad);
 
     try {
       setModalSubmitting(true);
@@ -923,22 +761,16 @@ export default function Movimientos() {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-gray-800">Historial de Movimientos</h1>
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-200 text-gray-700">
-              Libro Contable Inmutable
-            </span>
           </div>
-          <p className="text-xs text-gray-500 mt-1">
-            Auditoría histórica de todos los ingresos y egresos de mercadería. Los registros son permanentes.
-          </p>
         </div>
 
         {/* Botón Principal: Registrar Movimiento */}
         <button
           type="button"
           onClick={handleOpenModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium text-sm shadow-xs hover:shadow transition cursor-pointer shrink-0"
+          className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2.5 rounded-lg shadow hover:shadow-md transition cursor-pointer"
         >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
           </svg>
           <span>Registrar Movimiento</span>
@@ -956,17 +788,15 @@ export default function Movimientos() {
             </svg>
             <span>Buscador</span>
           </div>
-          <span className="text-xs text-gray-400">
-            Escribí para achicar opciones o consultá texto parcial
-          </span>
         </div>
 
         <form onSubmit={handleConsultar} className="space-y-4">
-          {/* Fila 1: Filtros en Embudo (Marca obligatoria previa -> Modelo dependiente -> Talle) y Categoría */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            {/* 1. Filtro Previo Obligatorio: Marca (Paso inicial del Embudo) */}
-            <SearchableFilterInput
-              label="1. Marca (Paso inicial)"
+          {/* Fila 1: Filtro en Embudo (Paso 1: Marca y Categoría -> Paso 2: Modelo -> Paso 3: Talle) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* 1. Filtro Previo: Marca (Paso 1) */}
+            <SearchableAutocompleteInput
+              size="sm"
+              label="Marca"
               endpoint="/marcas"
               idField="id_marca"
               nameField="nombre_marca"
@@ -997,17 +827,57 @@ export default function Movimientos() {
               optionalLabel="-- Todas las marcas --"
             />
 
-            {/* 2. Buscador de Modelo Dependiente (Filtro en Embudo acotado a la Marca) */}
-            <SearchableFilterInput
-              label="2. Modelo de Zapato (Dependiente)"
+            {/* 2. Filtro Previo: Categoría (Paso 1) */}
+            <SearchableAutocompleteInput
+              size="sm"
+              label="Categoría"
+              endpoint="/categorias"
+              idField="id_categoria"
+              nameField="nombre_categoria"
+              idValue={formFilters.id_categoria}
+              textValue={formFilters.categoriaText}
+              onSelect={({ id, name }) => {
+                setFormFilters((prev) => ({
+                  ...prev,
+                  id_categoria: id,
+                  categoriaText: name,
+                  // Al seleccionar o cambiar de categoría, se limpia el modelo dependiente y sus talles
+                  id_modelo: '',
+                  modeloText: '',
+                  id_inventario: '',
+                }));
+                setFilterTalles([]);
+              }}
+              onTextChange={(val) => {
+                setFormFilters((prev) => ({
+                  ...prev,
+                  categoriaText: val,
+                  ...(val === '' ? { id_categoria: '', id_modelo: '', modeloText: '', id_inventario: '' } : {}),
+                }));
+                if (!val) setFilterTalles([]);
+              }}
+              placeholder="Ej: Running, Casual..."
+              emptyMessage="No se encontraron categorías para"
+              optionalLabel="-- Todas las categorías --"
+            />
+
+            {/* 3. Buscador de Modelo (Paso 2) */}
+            <SearchableAutocompleteInput
+              size="sm"
+              label="Modelo de zapato"
               endpoint="/zapatos"
-              queryParams={formFilters.marcaText ? { marca: formFilters.marcaText } : undefined}
+              queryParams={modeloQueryParams}
               idField="id_modelo"
               nameField="nombre_modelo"
               idValue={formFilters.id_modelo}
               textValue={formFilters.modeloText}
-              disabled={!formFilters.marcaText && !formFilters.id_marca}
-              disabledPlaceholder="Seleccioná primero una marca..."
+              disabled={!isFunnelUnlocked}
+              disabledPlaceholder="Elegí primero una marca o categoría..."
+              formatOptionLabel={(item) =>
+                item.marcas?.nombre_marca
+                  ? `${item.nombre_modelo} - ${item.marcas.nombre_marca}`
+                  : item.nombre_modelo
+              }
               onSelect={({ id, name }) => {
                 setFormFilters((prev) => ({
                   ...prev,
@@ -1026,82 +896,76 @@ export default function Movimientos() {
                 if (!val) setFilterTalles([]);
               }}
               placeholder={
-                formFilters.marcaText
-                  ? `Buscar modelo de ${formFilters.marcaText}...`
-                  : 'Seleccioná primero una marca...'
+                isFunnelUnlocked
+                  ? 'Buscar modelo por nombre...'
+                  : 'Seleccioná primero una marca o categoría...'
               }
               emptyMessage="No se encontraron modelos para"
-              optionalLabel="-- Todos los modelos de la marca --"
+              optionalLabel="-- Todos los modelos filtrados --"
             />
 
-            {/* 3. Selector: Talle específico del modelo */}
+            {/* 4. Selector: Talle específico del modelo (Paso 3) */}
             <div>
               <label htmlFor="filter-inventario" className="block text-xs font-semibold text-gray-700 mb-1">
-                3. Talle específico
+                4. Talle específico
               </label>
-              <select
-                id="filter-inventario"
-                name="id_inventario"
-                value={formFilters.id_inventario}
-                onChange={(e) =>
-                  setFormFilters((prev) => ({ ...prev, id_inventario: e.target.value }))
-                }
-                disabled={(!formFilters.id_modelo && !formFilters.modeloText) || loadingFilterTalles}
-                className={`w-full px-3 py-2 border rounded-lg text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition ${
-                  !formFilters.id_modelo && !formFilters.modeloText
-                    ? 'border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed'
-                    : 'border-gray-300'
-                }`}
-              >
-                <option value="">
-                  {!formFilters.id_modelo && !formFilters.modeloText
-                    ? 'Elegí un modelo primero'
-                    : loadingFilterTalles
-                    ? 'Cargando talles...'
-                    : 'Todos los talles'}
-                </option>
-                {filterTalles.map((t) => (
-                  <option key={t.id_inventario} value={t.id_inventario}>
-                    Talle {formatTalle(t.talle)} (Stock actual: {t.stock_actual})
-                  </option>
-                ))}
-              </select>
+              {!formFilters.id_modelo && !formFilters.modeloText ? (
+                <div className="relative">
+                  <input
+                    id="filter-inventario"
+                    type="text"
+                    disabled
+                    readOnly
+                    placeholder="Elegí un modelo primero"
+                    className="w-full pl-3 pr-10 py-2 border border-gray-200 bg-gray-100 rounded-lg text-sm text-gray-400 placeholder-gray-400 cursor-not-allowed italic focus:outline-none"
+                  />
+                  <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-300">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </div>
+                </div>
+              ) : (
+                <div className="relative">
+                  <select
+                    id="filter-inventario"
+                    name="id_inventario"
+                    value={formFilters.id_inventario}
+                    onChange={(e) =>
+                      setFormFilters((prev) => ({ ...prev, id_inventario: e.target.value }))
+                    }
+                    disabled={loadingFilterTalles}
+                    className={`w-full pl-3 pr-10 py-2 border rounded-lg text-sm transition appearance-none focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 ${
+                      loadingFilterTalles
+                        ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed italic'
+                        : 'border-gray-300 bg-white text-gray-800 cursor-pointer'
+                    }`}
+                  >
+                    <option value="">
+                      {loadingFilterTalles ? 'Cargando talles...' : 'Todos los talles'}
+                    </option>
+                    {filterTalles.map((t) => (
+                      <option key={t.id_inventario} value={t.id_inventario}>
+                        Talle {formatTalle(t.talle)} (Stock actual: {t.stock_actual})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </div>
+                </div>
+              )}
             </div>
-
-            {/* 4. Buscador Desplegable: Categoría (Opcional) */}
-            <SearchableFilterInput
-              label="Categoría (Opcional)"
-              endpoint="/categorias"
-              idField="id_categoria"
-              nameField="nombre_categoria"
-              idValue={formFilters.id_categoria}
-              textValue={formFilters.categoriaText}
-              onSelect={({ id, name }) => {
-                setFormFilters((prev) => ({
-                  ...prev,
-                  id_categoria: id,
-                  categoriaText: name,
-                }));
-              }}
-              onTextChange={(val) => {
-                setFormFilters((prev) => ({
-                  ...prev,
-                  categoriaText: val,
-                  ...(val === '' ? { id_categoria: '' } : {}),
-                }));
-              }}
-              placeholder="Ej: Running, Casual..."
-              emptyMessage="No se encontraron categorías para"
-              optionalLabel="-- Todas las categorías --"
-            />
           </div>
 
-          {/* Fila 2: Filtros por Fechas, Tipo de Movimiento y Botones */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end pt-2 border-t border-gray-100">
-            {/* Fecha Desde */}
-            <div className="md:col-span-3">
+          {/* Fila 2: Filtros por Fechas y Tipo de Movimiento */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-gray-100">
+            {/* Fecha desde */}
+            <div>
               <label htmlFor="filter-fecha-desde" className="block text-xs font-semibold text-gray-700 mb-1">
-                Fecha Desde
+                Fecha desde
               </label>
               <input
                 id="filter-fecha-desde"
@@ -1115,10 +979,10 @@ export default function Movimientos() {
               />
             </div>
 
-            {/* Fecha Hasta */}
-            <div className="md:col-span-3">
+            {/* Fecha hasta */}
+            <div>
               <label htmlFor="filter-fecha-hasta" className="block text-xs font-semibold text-gray-700 mb-1">
-                Fecha Hasta
+                Fecha hasta
               </label>
               <input
                 id="filter-fecha-hasta"
@@ -1132,10 +996,10 @@ export default function Movimientos() {
               />
             </div>
 
-            {/* Tipo de Movimiento */}
-            <div className="md:col-span-3">
+            {/* Tipo de movimiento */}
+            <div>
               <label htmlFor="filter-tipo" className="block text-xs font-semibold text-gray-700 mb-1">
-                Tipo de Movimiento
+                Tipo de movimiento
               </label>
               <select
                 id="filter-tipo"
@@ -1146,36 +1010,48 @@ export default function Movimientos() {
                 }
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
               >
-                <option value="">Todos (Ingreso y Salida)</option>
+                <option value="">Todos (Ingresos y Egresos)</option>
                 <option value="INGRESO">Solo Ingresos (+)</option>
-                <option value="SALIDA">Solo Salidas / Egresos (-)</option>
+                <option value="SALIDA">Solo Egresos (-)</option>
               </select>
             </div>
+          </div>
 
-            {/* Botones: Consultar y Limpiar */}
-            <div className="md:col-span-3 flex items-center gap-2">
+          {/* Fila 3 / Pie de Filtros: Total Inteligente y Botones de Acción */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-gray-100">
+            <TotalIndicator
+              total={hasMovimientosFilters ? totalItems : (totalGlobal || movimientosList.length)}
+              totalGlobal={totalGlobal || movimientosList.length}
+              hasFilters={hasMovimientosFilters}
+              singular="movimiento"
+              plural="movimientos"
+              gender="m"
+            />
+
+            {/* Botones: Buscar y Limpiar filtros */}
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="submit"
                 disabled={loading}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg shadow-xs hover:shadow transition cursor-pointer text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg shadow-xs hover:shadow transition cursor-pointer text-sm whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                 </svg>
-                <span>Consultar</span>
+                <span>Buscar</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleLimpiarFiltros}
                 disabled={loading}
-                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-100 text-gray-700 font-medium py-2 px-3 rounded-lg border border-gray-300 shadow-xs hover:shadow transition cursor-pointer text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-100 text-gray-700 font-medium py-2 px-3.5 rounded-lg border border-gray-300 shadow-xs hover:shadow transition cursor-pointer text-sm whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                 title="Restablecer filtros"
               >
                 <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
-                <span>Limpiar</span>
+                <span>Limpiar filtros</span>
               </button>
             </div>
           </div>
@@ -1208,7 +1084,7 @@ export default function Movimientos() {
                   ID Movimiento
                 </th>
                 <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
-                  Modelo / Marca
+                  Modelo
                 </th>
                 <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Talle
@@ -1275,7 +1151,7 @@ export default function Movimientos() {
                         </span>
                       </td>
 
-                      {/* Modelo / Marca */}
+                      {/* Modelo */}
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">
                         <div className="flex flex-col">
                           <span className="font-semibold text-gray-800">{nombreModelo}</span>
@@ -1352,58 +1228,17 @@ export default function Movimientos() {
         </div>
 
         {/* ─────────────────────────────────────────────────────────────────── */}
-        {/* 3. Paginación */}
+        {/* 3. Paginación Unificada */}
         {/* ─────────────────────────────────────────────────────────────────── */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 border-t border-gray-200 bg-gray-50/50">
-          <div className="flex items-center gap-2 text-xs text-gray-500">
-            <span>Mostrar</span>
-            <select
-              value={pageSize}
-              onChange={handlePageSizeChange}
-              className="border border-gray-300 rounded px-2 py-1 bg-white text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            >
-              <option value="10">10</option>
-              <option value="20">20</option>
-              <option value="50">50</option>
-            </select>
-            <span>por página</span>
-            <span className="text-gray-400">|</span>
-            <span>
-              Total: <strong className="text-gray-700">{totalItems}</strong> registros
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => handlePageChange(currentPage - 1)}
-              disabled={currentPage <= 1 || loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
-              </svg>
-              <span>Anterior</span>
-            </button>
-
-            <span className="text-sm font-medium text-gray-600">
-              Página <span className="font-semibold text-gray-800">{currentPage}</span> de{' '}
-              <span className="font-semibold text-gray-800">{effectiveTotalPages}</span>
-            </span>
-
-            <button
-              type="button"
-              onClick={() => handlePageChange(currentPage + 1)}
-              disabled={currentPage >= effectiveTotalPages || loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
-            >
-              <span>Siguiente</span>
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-          </div>
-        </div>
+        <Pagination
+          currentPage={currentPage}
+          totalPages={effectiveTotalPages}
+          totalItems={totalItems}
+          itemsPerPage={pageSize}
+          onPageChange={handlePageChange}
+          onLimitChange={handlePageSizeChange}
+          disabled={loading}
+        />
       </div>
 
       {/* ───────────────────────────────────────────────────────────────────── */}
@@ -1411,76 +1246,99 @@ export default function Movimientos() {
       {/* ───────────────────────────────────────────────────────────────────── */}
       {isModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs"
           onClick={handleCloseModal}
         >
           <div
-            className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden transform transition-all border border-gray-100"
+            className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden transform transition-all border border-gray-100"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Cabecera del Modal */}
-            <div className="px-6 py-4 bg-gray-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 bg-blue-600 rounded-lg">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-base font-bold">Registrar Movimiento de Stock</h3>
-                  <p className="text-xs text-gray-400">Operación contable e inmutable de inventario</p>
-                </div>
-              </div>
+            <div className="px-5 py-3 bg-gray-900 text-white flex justify-between items-center shrink-0">
+              <h2 className="text-base font-semibold flex items-center gap-2">
+                <svg className="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                </svg>
+                <span>Registrar Movimiento</span>
+              </h2>
               <button
                 type="button"
                 onClick={handleCloseModal}
                 disabled={modalSubmitting}
-                className="text-gray-400 hover:text-white transition cursor-pointer text-xl leading-none"
+                className="text-gray-400 hover:text-white text-2xl leading-none font-bold cursor-pointer"
+                aria-label="Cerrar modal"
               >
                 &times;
               </button>
             </div>
 
             {/* Formulario del Modal */}
-            <form onSubmit={handleSubmitMovimiento} className="p-6 space-y-4">
+            <form onSubmit={handleSubmitMovimiento} noValidate className="p-5 space-y-3 overflow-y-auto flex-1 min-h-0">
               {modalError && (
-                <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-start gap-2">
-                  <svg className="w-4 h-4 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-start gap-2">
+                  <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                   <span>{modalError}</span>
                 </div>
               )}
 
-              {/* Campo 1: Marca obligatoria previa (Paso inicial del Embudo) */}
-              <SearchableFilterInput
-                label="1. Marca * (Paso inicial)"
-                required
-                endpoint="/marcas"
-                idField="id_marca"
-                nameField="nombre_marca"
-                idValue={modalForm.id_marca}
-                textValue={modalForm.marcaText}
-                onSelect={(opt) => handleModalSelectMarca(opt)}
-                onTextChange={handleModalMarcaTextChange}
-                placeholder="Escribí para buscar marca..."
-                emptyMessage="No se encontraron marcas para"
-                optionalLabel="-- Quitar selección de marca --"
-                disabled={modalSubmitting}
-              />
+              {/* Paso 1: Filtro previo por Marca y/o Categoría (desbloquea el Paso 2) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <SearchableAutocompleteInput
+                    label="Marca"
+                    endpoint="/marcas"
+                    idField="id_marca"
+                    nameField="nombre_marca"
+                    idValue={modalForm.id_marca}
+                    textValue={modalForm.marcaText}
+                    onSelect={(opt) => handleModalSelectMarca(opt)}
+                    onTextChange={handleModalMarcaTextChange}
+                    placeholder="Ej: Nike, Adidas..."
+                    emptyMessage="No se encontraron marcas para"
+                    optionalLabel="-- Quitar selección de marca --"
+                    disabled={modalSubmitting}
+                    maxSuggestions={3}
+                  />
+                </div>
 
-              {/* Campo 2: Modelo de zapato dependiente de la marca seleccionada */}
-              <SearchableFilterInput
-                label="2. Modelo de Zapato * (Dependiente)"
+                <div>
+                  <SearchableAutocompleteInput
+                    label="Categoría"
+                    endpoint="/categorias"
+                    idField="id_categoria"
+                    nameField="nombre_categoria"
+                    idValue={modalForm.id_categoria}
+                    textValue={modalForm.categoriaText}
+                    onSelect={(opt) => handleModalSelectCategoria(opt)}
+                    onTextChange={handleModalCategoriaTextChange}
+                    placeholder="Ej: Running, Casual..."
+                    emptyMessage="No se encontraron categorías para"
+                    optionalLabel="-- Quitar selección de categoría --"
+                    disabled={modalSubmitting}
+                    maxSuggestions={3}
+                  />
+                </div>
+              </div>
+
+              {/* Paso 2: Modelo acotado a la Marca y/o Categoría */}
+              <SearchableAutocompleteInput
+                label="Modelo"
                 required
                 endpoint="/zapatos"
-                queryParams={modalForm.marcaText ? { marca: modalForm.marcaText } : undefined}
+                queryParams={modalModelParams}
                 idField="id_modelo"
                 nameField="nombre_modelo"
                 idValue={modalForm.id_modelo}
                 textValue={modalForm.modeloText}
-                disabled={(!modalForm.marcaText && !modalForm.id_marca) || modalSubmitting}
-                disabledPlaceholder="Seleccioná primero una marca..."
+                disabled={!isModalFunnelUnlocked || modalSubmitting}
+                disabledPlaceholder="Elegí primero una marca o categoría..."
+                formatOptionLabel={(item) =>
+                  item.marcas?.nombre_marca
+                    ? `${item.nombre_modelo} - ${item.marcas.nombre_marca}`
+                    : item.nombre_modelo
+                }
                 onSelect={(opt) => handleModalSelectModelo(opt)}
                 onTextChange={(val) => {
                   setModalForm((prev) => ({
@@ -1492,64 +1350,129 @@ export default function Movimientos() {
                 }}
                 placeholder={
                   modalForm.marcaText
-                    ? `Buscar modelo de ${modalForm.marcaText}...`
-                    : 'Seleccioná primero una marca...'
+                    ? `Buscar modelo por nombre...`
+                    : 'Buscar modelo por nombre...'
                 }
                 emptyMessage="No se encontraron modelos para"
                 optionalLabel="-- Seleccionar otro modelo --"
               />
+              {modalErrors.id_modelo && modalErrors.id_modelo.type !== 'required' && (
+                <p className="text-red-500 text-xs mt-1">{modalErrors.id_modelo.message}</p>
+              )}
 
-              {/* Campo 3: Talle */}
-              <div>
-                <label htmlFor="modal-talle" className="block text-xs font-semibold text-gray-700 mb-1">
-                  3. Talle Disponible <span className="text-red-500">*</span>
-                </label>
-                <select
-                  id="modal-talle"
-                  value={modalForm.id_inventario}
-                  onChange={(e) =>
-                    setModalForm((prev) => ({ ...prev, id_inventario: e.target.value }))
-                  }
-                  required
-                  disabled={!modalForm.id_modelo || loadingModalTalles || modalSubmitting}
-                  className={`w-full px-3 py-2 border rounded-lg text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition ${
-                    !modalForm.id_modelo
-                      ? 'border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed'
-                      : 'border-gray-300'
-                  }`}
-                >
+              {/* Campos 3 y 4: Talle y Cantidad en 2 Columnas */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Campo 3: Talle */}
+                <div>
+                  <label htmlFor="modal-talle" className="block text-sm font-semibold text-gray-700 mb-1">
+                    Talle <span className="text-red-500">*</span>
+                  </label>
                   {!modalForm.id_modelo ? (
-                    <option value="">Seleccioná primero un modelo de la lista</option>
-                  ) : loadingModalTalles ? (
-                    <option value="">Cargando talles disponibles...</option>
-                  ) : modalTalles.length === 0 ? (
-                    <option value="">No hay talles registrados para este modelo</option>
+                    <div className="relative">
+                      <input
+                        id="modal-talle"
+                        type="text"
+                        disabled
+                        readOnly
+                        placeholder="Elegí un modelo primero"
+                        className="w-full pl-3 pr-10 py-2 border border-gray-200 bg-gray-100 rounded-lg text-sm text-gray-400 placeholder-gray-400 cursor-not-allowed italic focus:outline-none"
+                      />
+                      <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-300">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                        </svg>
+                      </div>
+                    </div>
                   ) : (
-                    modalTalles.map((t) => (
-                      <option key={t.id_inventario} value={t.id_inventario}>
-                        Talle {formatTalle(t.talle)} — Stock actual: {t.stock_actual} un.
-                      </option>
-                    ))
+                    <div className="relative">
+                      <select
+                        id="modal-talle"
+                        value={modalForm.id_inventario}
+                        onChange={(e) =>
+                          setModalForm((prev) => ({ ...prev, id_inventario: e.target.value }))
+                        }
+                        required
+                        disabled={loadingModalTalles || modalSubmitting}
+                        className="w-full pl-3 pr-10 py-2 border border-gray-300 bg-white rounded-lg text-sm text-gray-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition appearance-none"
+                      >
+                        {loadingModalTalles ? (
+                          <option value="">Cargando talles...</option>
+                        ) : modalTalles.length === 0 ? (
+                          <option value="">Sin talles registrados</option>
+                        ) : (
+                          modalTalles.map((t) => (
+                            <option key={t.id_inventario} value={t.id_inventario}>
+                              Talle {formatTalle(t.talle)} — Stock: {t.stock_actual} un.
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                        </svg>
+                      </div>
+                    </div>
                   )}
-                </select>
 
-                {modalForm.id_modelo && !loadingModalTalles && modalTalles.length === 0 && (
-                  <p className="text-xs text-amber-600 mt-1">
-                    Este modelo no tiene talles creados en inventario. Podés agregarlos en la pantalla de <strong>Stock</strong>.
-                  </p>
-                )}
+                  {modalForm.id_modelo && !loadingModalTalles && modalTalles.length === 0 && (
+                    <p className="text-xs text-amber-600 mt-1">
+                      Sin talles creados en <strong>Stock</strong>.
+                    </p>
+                  )}
+                </div>
+
+                {/* Campo 4: Cantidad */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="modal-cantidad" className="block text-sm font-semibold text-gray-700">
+                      Cantidad <span className="text-red-500">*</span>
+                    </label>
+                    {selectedModalTalle && (
+                      <span className="text-xs text-gray-500">
+                        Stock: <strong className="text-gray-800">{selectedModalTalle.stock_actual}</strong>
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="modal-cantidad"
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    disabled={modalSubmitting}
+                    value={modalForm.cantidad}
+                    onChange={(e) => {
+                      setModalForm((prev) => ({ ...prev, cantidad: e.target.value }));
+                      if (modalErrors.cantidad) setModalErrors((prev) => ({ ...prev, cantidad: null }));
+                    }}
+                    className={`w-full px-3 py-2 border rounded-lg text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 transition ${
+                      isSalidaExcedida
+                        ? 'border-red-500 focus:ring-red-200'
+                        : 'border-gray-300 focus:ring-blue-200 focus:border-blue-600'
+                    }`}
+                    placeholder="Ej: 5"
+                  />
+                  {modalErrors.cantidad && modalErrors.cantidad.type !== 'required' ? (
+                    <p className="text-red-500 text-xs mt-1">{modalErrors.cantidad.message}</p>
+                  ) : isSalidaExcedida ? (
+                    <p className="text-xs text-red-600 mt-1 font-medium">
+                      Supera el stock disponible ({selectedModalTalle?.stock_actual} un.).
+                    </p>
+                  ) : null}
+                </div>
               </div>
 
-              {/* Campo 4: Tipo de Movimiento */}
+              {/* Campo 5: Tipo de Operación */}
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-                  4. Tipo de Operación <span className="text-red-500">*</span>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">
+                  Tipo de operación <span className="text-red-500">*</span>
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setModalForm((prev) => ({ ...prev, tipo: 'INGRESO' }))}
-                    className={`py-2 px-3 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition ${
+                    className={`py-1.5 px-3 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition ${
                       modalForm.tipo === 'INGRESO'
                         ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-xs ring-2 ring-emerald-200'
                         : 'border-gray-200 text-gray-600 hover:bg-gray-50'
@@ -1558,13 +1481,13 @@ export default function Movimientos() {
                     <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
                     </svg>
-                    <span>Ingreso (+)</span>
+                    <span>Ingreso</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setModalForm((prev) => ({ ...prev, tipo: 'SALIDA' }))}
-                    className={`py-2 px-3 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition ${
+                    className={`py-1.5 px-3 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition ${
                       modalForm.tipo === 'SALIDA'
                         ? 'bg-rose-50 border-rose-500 text-rose-700 shadow-xs ring-2 ring-rose-200'
                         : 'border-gray-200 text-gray-600 hover:bg-gray-50'
@@ -1573,52 +1496,15 @@ export default function Movimientos() {
                     <svg className="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 12H4" />
                     </svg>
-                    <span>Salida / Egreso (-)</span>
+                    <span>Egreso</span>
                   </button>
                 </div>
               </div>
 
-              {/* Campo 5: Cantidad */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="modal-cantidad" className="block text-xs font-semibold text-gray-700">
-                    5. Cantidad de Unidades <span className="text-red-500">*</span>
-                  </label>
-                  {selectedModalTalle && (
-                    <span className="text-xs text-gray-500">
-                      Stock actual: <strong className="text-gray-800">{selectedModalTalle.stock_actual}</strong> un.
-                    </span>
-                  )}
-                </div>
-                <input
-                  id="modal-cantidad"
-                  type="number"
-                  min="1"
-                  step="1"
-                  required
-                  disabled={modalSubmitting}
-                  value={modalForm.cantidad}
-                  onChange={(e) =>
-                    setModalForm((prev) => ({ ...prev, cantidad: e.target.value }))
-                  }
-                  className={`w-full px-3 py-2 border rounded-lg text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 transition ${
-                    isSalidaExcedida
-                      ? 'border-red-500 focus:ring-red-200'
-                      : 'border-gray-300 focus:ring-blue-200 focus:border-blue-600'
-                  }`}
-                  placeholder="Ej: 5"
-                />
-                {isSalidaExcedida && (
-                  <p className="text-xs text-red-600 mt-1 font-medium">
-                    La cantidad supera el stock disponible ({selectedModalTalle?.stock_actual} unidades).
-                  </p>
-                )}
-              </div>
-
               {/* Campo 6: Observación */}
               <div>
-                <label htmlFor="modal-observacion" className="block text-xs font-semibold text-gray-700 mb-1">
-                  6. Observación <span className="text-gray-400 font-normal">(Opcional, máx. 50 car.)</span>
+                <label htmlFor="modal-observacion" className="block text-sm font-semibold text-gray-700 mb-1">
+                  6. Observación <span className="text-gray-400 font-normal">(opcional, máximo 50 caracteres)</span>
                 </label>
                 <textarea
                   id="modal-observacion"
@@ -1626,16 +1512,20 @@ export default function Movimientos() {
                   maxLength="50"
                   disabled={modalSubmitting}
                   value={modalForm.observacion}
-                  onChange={(e) =>
-                    setModalForm((prev) => ({ ...prev, observacion: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setModalForm((prev) => ({ ...prev, observacion: e.target.value }));
+                    if (modalErrors.observacion) setModalErrors((prev) => ({ ...prev, observacion: null }));
+                  }}
                   placeholder="Ej: Reposición de mercadería por proveedor / Venta directa en mostrador"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition resize-none"
+                  className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition resize-none"
                 />
+                {modalErrors.observacion && modalErrors.observacion.type !== 'required' && (
+                  <p className="text-red-500 text-xs mt-1">{modalErrors.observacion.message}</p>
+                )}
               </div>
 
               {/* Botones de Acción */}
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-100 shrink-0">
                 <button
                   type="button"
                   onClick={handleCloseModal}
@@ -1646,15 +1536,7 @@ export default function Movimientos() {
                 </button>
                 <button
                   type="submit"
-                  disabled={
-                    modalSubmitting ||
-                    !modalForm.id_marca ||
-                    !modalForm.id_modelo ||
-                    !modalForm.id_inventario ||
-                    modalTalles.length === 0 ||
-                    isSalidaExcedida ||
-                    Number(modalForm.cantidad) < 1
-                  }
+                  disabled={modalSubmitting}
                   className="inline-flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium shadow-xs hover:shadow transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {modalSubmitting ? (
@@ -1666,7 +1548,7 @@ export default function Movimientos() {
                       <span>Registrando...</span>
                     </>
                   ) : (
-                    <span>Confirmar Registro</span>
+                    <span>Registrar Movimiento</span>
                   )}
                 </button>
               </div>

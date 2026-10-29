@@ -31,10 +31,48 @@ async function bootstrap() {
     .setTitle('API Zapatería')
     .setDescription('Sistema de gestión de inventario para zapatería')
     .setVersion('1.0')
+    .addTag('Zapatos')
+    .addTag('Stock')
+    .addTag('Movimientos')
+    .addTag('Marcas')
+    .addTag('Categorias')
     .build();
+
   const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api', app, document); // La URL será /api
+  SwaggerModule.setup('api', app, document, {
+    swaggerOptions: {
+      tagsSorter: (a: any, b: any) => {
+        const order = ['Zapatos', 'Stock', 'Movimientos', 'Marcas', 'Categorias'];
+        const nameA = typeof a === 'string' ? a : (a && a.get ? a.get('name') : a && a.name ? a.name : String(a));
+        const nameB = typeof b === 'string' ? b : (b && b.get ? b.get('name') : b && b.name ? b.name : String(b));
+        let indexA = order.indexOf(nameA);
+        let indexB = order.indexOf(nameB);
+        if (indexA === -1) indexA = 99;
+        if (indexB === -1) indexB = 99;
+        if (indexA !== indexB) {
+          return indexA - indexB;
+        }
+        return nameA.localeCompare(nameB);
+      },
+      operationsSorter: (a: any, b: any) => {
+        const order: Record<string, number> = {
+          post: 1,
+          get: 2,
+          patch: 3,
+          delete: 4,
+        };
+        const methodA = String(a.get ? a.get('method') : a.method || '').toLowerCase();
+        const methodB = String(b.get ? b.get('method') : b.method || '').toLowerCase();
+        const weightA = order[methodA] ?? 99;
+        const weightB = order[methodB] ?? 99;
+        if (weightA !== weightB) {
+          return weightA - weightB;
+        }
+        return 0;
+      },
+    },
+  }); // La URL será /api
 
   await app.listen(process.env.PORT ?? 3000);
 }
-await bootstrap();
+await bootstrap();

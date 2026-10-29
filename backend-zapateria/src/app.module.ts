@@ -4,10 +4,10 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ZapatosModule } from './zapatos/zapatos.module.js';
-import { MarcasModule } from './marcas/marcas.module.js';
-import { CategoriasModule } from './categorias/categorias.module.js';
 import { StockModule } from './stock/stock.module.js';
 import { MovimientosModule } from './movimientos/movimientos.module.js';
+import { MarcasModule } from './marcas/marcas.module.js';
+import { CategoriasModule } from './categorias/categorias.module.js';
 
 @Module({
   imports: [
@@ -17,10 +17,10 @@ import { MovimientosModule } from './movimientos/movimientos.module.js';
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     ZapatosModule,
-    MarcasModule,
-    CategoriasModule,
     StockModule,
     MovimientosModule,
+    MarcasModule,
+    CategoriasModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -43,4 +43,15 @@ describe('ZapatosController', () => {
     expect(spy).toHaveBeenCalledWith(id);
     expect(resultado).toEqual(mockResultado);
   });
+
+  it('debería llamar a service.remove al ejecutar inactivar con el ID correspondiente', async () => {
+    const id = 10;
+    const mockResultado = { id_modelo: id, nombre_modelo: 'Air Max', activo: false };
+    const spy = vi.spyOn(service, 'remove').mockResolvedValue(mockResultado as any);
+
+    const resultado = await controller.inactivar(id);
+
+    expect(spy).toHaveBeenCalledWith(id);
+    expect(resultado).toEqual(mockResultado);
+  });
 });

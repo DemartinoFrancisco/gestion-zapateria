@@ -25,67 +25,90 @@ export class ZapatosService {
   }
 
   async findAll(filtros: FilterZapatosDto = {}) {
-    const { marca, categoria, activo, precioMin, precioMax, page = 1, limit = 20 } = filtros;
+    const { marca, categoria, id_marca, id_categoria, search, activo, precioMin, precioMax, page = 1, limit = 20 } = filtros;
+    const skip = (page - 1) * limit;
 
-    return this.prisma.modelos_zapatos.findMany({
-      // ── Paginación ────────────────────────────────────────────────────────
-      // skip: cuántos registros saltar/no ver (página anterior × cantidad por página)
-      // take: cuántos traer en esta página
-      skip:  (page - 1) * limit,
-      take:  limit,
+    const where = {
+      // ── Triple condición de visibilidad en catálogo web ────────────────
+      // REGLA DE NEGOCIO — banderas:
+      // Un zapato solo se considera visible si cumple simultáneamente:
+      //   1. activo == true          → el zapato NO fue discontinuado individualmente
+      //   2. marca_activa == true    → la marca padre NO está inactiva
+      //   3. categoria_activa == true → la categoría padre NO está inactiva
+      //
+      // Esto garantiza que al reactivar una marca o categoría no se "resuciten"
+      // modelos que habían sido discontinuados de forma individual con anterioridad.
+      
+      // ── Filtro por estado activo/inactivo (opcional) ───────────────────
+      // Si filtros.activo está definido (true o false), se filtra por ese estado.
+      // Si es undefined (omitido), se omite la condición de activo por completo para traer el catálogo completisimo.
+      ...(activo !== undefined && { activo }),
+      marca_activa:     true,
+      categoria_activa: true,
 
-      where: {
-        // ── Triple condición de visibilidad en catálogo web ────────────────
-        // REGLA DE NEGOCIO — banderas:
-        // Un zapato solo se considera visible si cumple simultáneamente:
-        //   1. activo == true          → el zapato NO fue discontinuado individualmente
-        //   2. marca_activa == true    → la marca padre NO está inactiva
-        //   3. categoria_activa == true → la categoría padre NO está inactiva
-        //
-        // Esto garantiza que al reactivar una marca o categoría no se "resuciten"
-        // modelos que habían sido discontinuados de forma individual con anterioridad.
-        
-        // ── Filtro por estado activo/inactivo (opcional) ───────────────────
-        // Si filtros.activo está definido (true o false), se filtra por ese estado.
-        // Si es undefined (omitido), se omite la condición de activo por completo para traer el catálogo completisimo.
-        ...(activo !== undefined && { activo }),
-        marca_activa:     true,
-        categoria_activa: true,
+      // ── Rango de precios ──────────────────────────────────────────────
+      // Usamos gte (>=) y lte (<=). Si solo viene uno de los dos,
+      // Prisma aplica solo esa condición. Si no viene ninguno, esta clave
+      // queda como objeto vacío y Prisma la ignora automáticamente.
+      precio_lista: {
+        ...(precioMin !== undefined && { gte: precioMin }),
+        ...(precioMax !== undefined && { lte: precioMax }),
+      },
 
-        // ── Rango de precios ──────────────────────────────────────────────
-        // Usamos gte (>=) y lte (<=). Si solo viene uno de los dos,
-        // Prisma aplica solo esa condición. Si no viene ninguno, esta clave
-        // queda como objeto vacío y Prisma la ignora automáticamente.
-        precio_lista: {
-          ...(precioMin !== undefined && { gte: precioMin }),
-          ...(precioMax !== undefined && { lte: precioMax }),
+      // ── Filtro por ID de marca numérico (exacto) ─────────────────────────
+      ...(id_marca !== undefined && { id_marca }),
+
+      // ── Filtro por ID de categoría numérico (exacto) ─────────────────────
+      ...(id_categoria !== undefined && { id_categoria }),
+
+      // ── Filtro por término de búsqueda en modelo (texto parcial) ─────────
+      ...(search && {
+        nombre_modelo: { contains: search },
+      }),
+
+      // ── Filtro por nombre de marca (texto parcial(con escribir una parte ya muestra resultados)) ──
+      ...(marca && !id_marca && {  // ← entrá a la tabla marcas si no se pasó id_marca
+        marcas: {
+          // MySQL es case-insensitive por defecto → "nike", "Nike" y "NIKE" devuelven los mismos resultados
+          nombre_marca: { contains: marca },
         },
+      }),
 
-        // ── Filtro por nombre de marca (texto parcial(con escribir una parte ya muestra resultados)) ──
-        ...(marca && {  // ← entrá a la tabla marcas
-          marcas: {
-            // MySQL es case-insensitive por defecto → "nike", "Nike" y "NIKE" devuelven los mismos resultados
-            nombre_marca: { contains: marca },
-          },
-        }),
+      // ── Filtro por nombre de categoría (texto parcial) ────────────────
+      // Igual que marca, navegamos a la tabla "categorias".
+      ...(categoria && !id_categoria && {
+        categorias: {
+          // MySQL es case-insensitive por defecto → "running", "Running" y "RUNNING" devuelven los mismos resultados
+          nombre_categoria: { contains: categoria },
+        },
+      }),
+    };
 
-        // ── Filtro por nombre de categoría (texto parcial) ────────────────
-        // Igual que marca, navegamos a la tabla "categorias".
-        ...(categoria && {
-          categorias: {
-            // MySQL es case-insensitive por defecto → "running", "Running" y "RUNNING" devuelven los mismos resultados
-            nombre_categoria: { contains: categoria },
-          },
-        }),
+    const [total, data] = await Promise.all([
+      this.prisma.modelos_zapatos.count({ where }),
+      this.prisma.modelos_zapatos.findMany({
+        skip,
+        take: limit,
+        where,
+        // Incluimos los datos de marca y categoría en la respuesta para
+        // que el frontend pueda mostrar los nombres sin hacer peticiones extra.
+        include: {
+          marcas:     { select: { nombre_marca:     true } },
+          categorias: { select: { nombre_categoria: true } },
+        },
+      }),
+    ]);
+
+    const lastPage = Math.ceil(total / limit) || 1;
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        lastPage,
       },
-
-      // Incluimos los datos de marca y categoría en la respuesta para
-      // que el frontend pueda mostrar los nombres sin hacer peticiones extra.
-      include: {
-        marcas:     { select: { nombre_marca:     true } },
-        categorias: { select: { nombre_categoria: true } },
-      },
-    });
+    };
   }
 
   async findOne(id: number) {

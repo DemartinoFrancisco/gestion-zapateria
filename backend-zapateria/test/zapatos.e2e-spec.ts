@@ -167,13 +167,15 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
       .query({ page: 1, limit: 5 })
       .expect(200);
 
-    expect(Array.isArray(response.body)).toBe(true);
+    expect(Array.isArray(response.body.data)).toBe(true);
     // Debe respetar el límite máximo solicitado
-    expect(response.body.length).toBeLessThanOrEqual(5);
+    expect(response.body.data.length).toBeLessThanOrEqual(5);
+    expect(response.body.meta).toBeDefined();
+    expect(typeof response.body.meta.total).toBe('number');
 
     // Verificamos que los objetos traigan las relaciones incluidas (include marcas, categorias)
-    if (response.body.length > 0) {
-      const primerZapato = response.body[0];
+    if (response.body.data.length > 0) {
+      const primerZapato = response.body.data[0];
       expect(primerZapato).toHaveProperty('id_modelo');
       expect(primerZapato).toHaveProperty('nombre_modelo');
       expect(primerZapato).toHaveProperty('marcas');

@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import api from '../api/axiosConfig';
+import Pagination from '../components/Pagination';
+import TotalIndicator from '../components/TotalIndicator';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Componente: SearchableAutocompleteInput
@@ -330,22 +332,26 @@ export default function Zapatos() {
   const [filters, setFilters] = useState({
     marca: '',
     categoria: '',
-    activo: 'true', // 'true' = Activos (default), 'false' = Inactivos, 'todos' = Todos (omitido)
+    activo: 'todos', // 'todos' = Todos (default / omitido), 'true' = Activos, 'false' = Inactivos
     precioMin: '',
     precioMax: '',
     page: 1,
-    limit: 20,
+    limit: 10,
   });
 
   // Estado temporal de los inputs de la barra de filtros
   const [filterInputs, setFilterInputs] = useState({
     marca: '',
     categoria: '',
-    activo: 'true',
+    activo: 'todos',
     precioMin: '',
     precioMax: '',
-    limit: 20,
   });
+
+  // Totales de modelos: coincidencias con filtros y total global en la base de datos
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalGlobal, setTotalGlobal] = useState(null);
+  const [totalPages, setTotalPages] = useState(1);
 
   // Modal para Crear / Editar Zapato (react-hook-form)
   const [modalMode, setModalMode] = useState(null);
@@ -436,81 +442,117 @@ export default function Zapatos() {
   }, []);
 
   // GET /zapatos: Obtener listado con query parameters
-  const fetchZapatos = useCallback(async (currentFilters = filters) => {
-    try {
-      setLoading(true);
-      setFetchError(null);
+  const fetchZapatos = useCallback(
+    async (currentFilters) => {
+      const activeFilters = currentFilters || filters;
+      try {
+        setLoading(true);
+        setFetchError(null);
 
-      const params = {};
+        const params = {};
 
-      if (currentFilters.marca && currentFilters.marca.trim() !== '') {
-        params.marca = currentFilters.marca.trim();
+        if (activeFilters.marca && activeFilters.marca.trim() !== '') {
+          params.marca = activeFilters.marca.trim();
+        }
+
+        if (activeFilters.categoria && activeFilters.categoria.trim() !== '') {
+          params.categoria = activeFilters.categoria.trim();
+        }
+
+        // Filtro de estado: 'true' -> activo: true, 'false' -> activo: false, 'todos' -> omitir
+        if (activeFilters.activo === 'true' || activeFilters.activo === true) {
+          params.activo = true;
+        } else if (activeFilters.activo === 'false' || activeFilters.activo === false) {
+          params.activo = false;
+        }
+        // Si está en 'todos' (o vacío/undefined), se omite la propiedad 'activo' para traer todo el catálogo histórico
+
+        if (activeFilters.precioMin !== '' && !isNaN(Number(activeFilters.precioMin))) {
+          params.precioMin = Number(activeFilters.precioMin);
+        }
+
+        if (activeFilters.precioMax !== '' && !isNaN(Number(activeFilters.precioMax))) {
+          params.precioMax = Number(activeFilters.precioMax);
+        }
+
+        const activePage = activeFilters.page ? Number(activeFilters.page) : 1;
+        const activeLimit = activeFilters.limit ? Number(activeFilters.limit) : 10;
+        params.page = activePage;
+        params.limit = Math.min(100, Math.max(1, activeLimit));
+
+        // Paginación nativa en backend con { data, meta }
+        const res = await api.get('/zapatos', { params });
+        const pageList = Array.isArray(res.data) ? res.data : res.data?.data || [];
+        const total = res.data?.meta?.total ?? pageList.length;
+        const lastPage = res.data?.meta?.lastPage || Math.max(1, Math.ceil(total / activeLimit));
+
+        setZapatos(pageList);
+        setTotalItems(total);
+        setTotalPages(lastPage);
+
+        // Si no hay filtros aplicados, actualizamos también el totalGlobal
+        const hasFilters = Boolean(
+          params.marca ||
+          params.categoria ||
+          params.activo !== undefined ||
+          params.precioMin !== undefined ||
+          params.precioMax !== undefined
+        );
+        if (!hasFilters) {
+          setTotalGlobal(total);
+        }
+      } catch (err) {
+        console.error('Error al cargar zapatos:', err);
+        const msg = err.response?.data?.message;
+        setFetchError(
+          Array.isArray(msg)
+            ? msg.join(', ')
+            : msg || 'No se pudo conectar con el servidor para obtener los zapatos.'
+        );
+      } finally {
+        setLoading(false);
       }
-
-      if (currentFilters.categoria && currentFilters.categoria.trim() !== '') {
-        params.categoria = currentFilters.categoria.trim();
-      }
-
-      // Filtro de estado: 'true' -> activo: true, 'false' -> activo: false, 'todos' -> omitir
-      if (currentFilters.activo === 'true' || currentFilters.activo === true) {
-        params.activo = true;
-      } else if (currentFilters.activo === 'false' || currentFilters.activo === false) {
-        params.activo = false;
-      }
-      // Si está en 'todos' (o vacío/undefined), se omite la propiedad 'activo' para traer todo el catálogo histórico
-
-      if (currentFilters.precioMin !== '' && !isNaN(Number(currentFilters.precioMin))) {
-        params.precioMin = Number(currentFilters.precioMin);
-      }
-
-      if (currentFilters.precioMax !== '' && !isNaN(Number(currentFilters.precioMax))) {
-        params.precioMax = Number(currentFilters.precioMax);
-      }
-
-      if (currentFilters.page) {
-        params.page = Number(currentFilters.page);
-      }
-
-      if (currentFilters.limit) {
-        params.limit = Number(currentFilters.limit);
-      }
-
-      const response = await api.get('/zapatos', { params });
-      setZapatos(response.data || []);
-    } catch (err) {
-      console.error('Error al cargar zapatos:', err);
-      const msg = err.response?.data?.message;
-      setFetchError(
-        Array.isArray(msg)
-          ? msg.join(', ')
-          : msg || 'No se pudo conectar con el servidor para obtener los zapatos.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [filters]);
+    },
+    [filters]
+  );
 
   useEffect(() => {
     let isCancelled = false;
 
     async function loadInitial() {
       try {
-        const [resMarcas, resCategorias, resZapatos] = await Promise.all([
+        setLoading(true);
+        setFetchError(null);
+
+        const [resMarcas, resCategorias, resPage] = await Promise.all([
           api.get('/marcas?limit=100'),
           api.get('/categorias?limit=100'),
-          api.get('/zapatos', { params: { activo: true } }),
+          api.get('/zapatos', { params: { page: 1, limit: 10 } }),
         ]);
 
         if (!isCancelled) {
           setMarcasList(resMarcas.data?.data || resMarcas.data || []);
           setCategoriasList(resCategorias.data?.data || resCategorias.data || []);
-          setZapatos(resZapatos.data || []);
+
+          const pageList = Array.isArray(resPage.data) ? resPage.data : resPage.data?.data || [];
+          const total = resPage.data?.meta?.total ?? pageList.length;
+          const lastPage = resPage.data?.meta?.lastPage || Math.max(1, Math.ceil(total / 10));
+
+          setZapatos(pageList);
+          setTotalItems(total);
+          setTotalGlobal(total);
+          setTotalPages(lastPage);
           setFetchError(null);
         }
       } catch (err) {
         if (!isCancelled) {
           console.error('Error al cargar datos iniciales:', err);
-          setFetchError('No se pudo conectar con el servidor para obtener los zapatos.');
+          const msg = err.response?.data?.message;
+          setFetchError(
+            Array.isArray(msg)
+              ? msg.join(', ')
+              : msg || 'No se pudo conectar con el servidor para obtener los zapatos.'
+          );
         }
       } finally {
         if (!isCancelled) {
@@ -538,9 +580,9 @@ export default function Zapatos() {
   const handleApplyFilters = (e) => {
     if (e) e.preventDefault();
     const newFilters = {
+      ...filters,
       ...filterInputs,
       page: 1, // Reiniciar a la primera página al aplicar nuevos filtros
-      limit: Number(filterInputs.limit) || 20,
     };
     setFilters(newFilters);
     fetchZapatos(newFilters);
@@ -551,14 +593,14 @@ export default function Zapatos() {
     const clearedInputs = {
       marca: '',
       categoria: '',
-      activo: 'true',
+      activo: 'todos',
       precioMin: '',
       precioMax: '',
-      limit: 20,
     };
     const clearedFilters = {
       ...clearedInputs,
       page: 1,
+      limit: filters.limit,
     };
     setFilterInputs(clearedInputs);
     setFilters(clearedFilters);
@@ -569,6 +611,13 @@ export default function Zapatos() {
   const handlePageChange = (newPage) => {
     if (newPage < 1) return;
     const updated = { ...filters, page: newPage };
+    setFilters(updated);
+    fetchZapatos(updated);
+  };
+
+  // Paginación: cambiar de registros por página
+  const handleLimitChange = (newLimit) => {
+    const updated = { ...filters, limit: newLimit, page: 1 };
     setFilters(updated);
     fetchZapatos(updated);
   };
@@ -661,9 +710,24 @@ export default function Zapatos() {
     setAjusteCategoriaText('');
   };
 
+  // Validación interceptada para Ajuste Masivo cuando faltan campos obligatorios
+  const onInvalidAjuste = () => {
+    setAjustarServerError('Faltan completar campos obligatorios');
+  };
+
   // PATCH /zapatos/ajustar-precios: Ejecutar ajuste masivo por porcentaje
   const onSubmitAjustarPrecios = async (data) => {
     setAjustarServerError('');
+
+    if (
+      data.porcentaje === '' ||
+      data.porcentaje === null ||
+      data.porcentaje === undefined ||
+      isNaN(Number(data.porcentaje))
+    ) {
+      setAjustarServerError('Faltan completar campos obligatorios');
+      return;
+    }
 
     const payload = {
       porcentaje: Number(data.porcentaje),
@@ -705,16 +769,39 @@ export default function Zapatos() {
     }
   };
 
+  // Validación interceptada cuando faltan campos obligatorios
+  const onInvalidZapato = () => {
+    setServerError('Faltan completar campos obligatorios');
+  };
+
   // POST /zapatos o PATCH /zapatos/:id
   const onSubmitZapato = async (data) => {
     setServerError('');
 
+    const cleanNombre = (data.nombre_modelo || '').trim();
+    const idMarca = parseInt(data.id_marca, 10);
+    const idCategoria = parseInt(data.id_categoria, 10);
+    const precio = parseFloat(data.precio_lista);
+
+    if (
+      !cleanNombre ||
+      isNaN(idMarca) ||
+      idMarca <= 0 ||
+      isNaN(idCategoria) ||
+      idCategoria <= 0 ||
+      isNaN(precio) ||
+      precio <= 0
+    ) {
+      setServerError('Faltan completar campos obligatorios');
+      return;
+    }
+
     // Transformación estricta de tipos numéricos requeridos por los DTOs del back
     const payload = {
-      nombre_modelo: data.nombre_modelo.trim(),
-      id_marca: parseInt(data.id_marca, 10),
-      id_categoria: parseInt(data.id_categoria, 10),
-      precio_lista: parseFloat(data.precio_lista),
+      nombre_modelo: cleanNombre,
+      id_marca: idMarca,
+      id_categoria: idCategoria,
+      precio_lista: precio,
     };
 
     try {
@@ -739,7 +826,7 @@ export default function Zapatos() {
   // ACCIONES ESPECÍFICAS POR FILA (Modales de Confirmación de Alto Impacto)
   // ───────────────────────────────────────────────────────────────────────────
 
-  // 1. DELETE /zapatos/:id (Inactivar con modal de confirmación)
+  // 1. PATCH /zapatos/:id/inactivar (Inactivar con modal de confirmación)
   const handlePromptInactivar = (zapato) => {
     setConfirmModal({
       title: `¿Inactivar zapatos del modelo "${zapato.nombre_modelo}"?`,
@@ -754,7 +841,7 @@ export default function Zapatos() {
         setConfirmModal(null);
         try {
           setIsActionLoading(true);
-          await api.delete(`/zapatos/${zapato.id_modelo}`);
+          await api.patch(`/zapatos/${zapato.id_modelo}/inactivar`);
           showToast(`Zapato "${zapato.nombre_modelo}" inactivado exitosamente.`, 'success');
           fetchZapatos();
         } catch (err) {
@@ -879,7 +966,7 @@ export default function Zapatos() {
         </div>
 
         <form onSubmit={handleApplyFilters}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
             {/* Filtro: Marca */}
             <div>
               <SearchableAutocompleteInput
@@ -952,9 +1039,9 @@ export default function Zapatos() {
                 onChange={handleFilterInputChange}
                 className="w-full px-3 py-1.5 text-xs bg-gray-50 border border-gray-300 rounded-lg text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition cursor-pointer"
               >
+                <option value="todos">Todos</option>
                 <option value="true">Activos</option>
                 <option value="false">Inactivos</option>
-                <option value="todos">Todos</option>
               </select>
             </div>
 
@@ -981,7 +1068,7 @@ export default function Zapatos() {
                   }
                 }}
                 onInput={(e) => e.target.setCustomValidity('')}
-                placeholder="0"
+                placeholder="$ 0.00"
                 className="w-full px-3 py-1.5 text-xs bg-gray-50 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
               />
             </div>
@@ -1013,53 +1100,56 @@ export default function Zapatos() {
                 className="w-full px-3 py-1.5 text-xs bg-gray-50 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
               />
             </div>
-
-            {/* Filtro: Límite por página */}
-            <div>
-              <label htmlFor="filter-limit" className="block text-xs font-semibold text-gray-600 mb-1">
-                Por página
-              </label>
-              <select
-                id="filter-limit"
-                name="limit"
-                value={filterInputs.limit}
-                onChange={handleFilterInputChange}
-                className="w-full px-3 py-1.5 text-xs bg-gray-50 border border-gray-300 rounded-lg text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition cursor-pointer"
-              >
-                <option value={10}>10 por pág</option>
-                <option value={20}>20 por pág</option>
-                <option value={50}>50 por pág</option>
-                <option value={100}>100 por pág</option>
-              </select>
-            </div>
           </div>
 
           {/* Botones de Acción de Filtros */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4 pt-3 border-t border-gray-100">
-            <div className="text-xs text-gray-500 font-medium">
-              Resultados en página actual: <span className="font-semibold text-gray-800">{zapatos.length}</span> modelos
-            </div>
+            <TotalIndicator
+              total={
+                (filters.marca?.trim() ||
+                filters.categoria?.trim() ||
+                (filters.activo !== 'todos' && filters.activo !== undefined && filters.activo !== '') ||
+                filters.precioMin !== '' ||
+                filters.precioMax !== '')
+                  ? totalItems
+                  : (totalGlobal || totalItems)
+              }
+              totalGlobal={totalGlobal || totalItems}
+              hasFilters={Boolean(
+                filters.marca?.trim() ||
+                filters.categoria?.trim() ||
+                (filters.activo !== 'todos' && filters.activo !== undefined && filters.activo !== '') ||
+                filters.precioMin !== '' ||
+                filters.precioMax !== ''
+              )}
+              singular="modelo"
+              plural="modelos"
+              gender="m"
+            />
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition cursor-pointer"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
-                <span>Limpiar filtros</span>
-              </button>
-
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs hover:shadow transition cursor-pointer"
+                disabled={loading}
+                className="inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg shadow-xs hover:shadow transition cursor-pointer text-sm whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                 </svg>
                 <span>Buscar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                disabled={loading}
+                className="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-gray-100 text-gray-700 font-medium py-2 px-3.5 rounded-lg border border-gray-300 shadow-xs hover:shadow transition cursor-pointer text-sm whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Restablecer filtros"
+              >
+                <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>Limpiar filtros</span>
               </button>
             </div>
           </div>
@@ -1102,7 +1192,7 @@ export default function Zapatos() {
                 Categoría
               </th>
               <th className="px-6 py-3.5 text-right text-xs font-semibold text-gray-100 uppercase tracking-wider">
-                Precio de Lista
+                Precio
               </th>
               <th className="w-28 px-6 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                 Estado
@@ -1210,7 +1300,7 @@ export default function Zapatos() {
                         <span>Editar</span>
                       </button>
 
-                      {/* Botón Inactivar (DELETE /zapatos/:id - con confirmación modal) */}
+                      {/* Botón Inactivar (PATCH /zapatos/:id/inactivar - con confirmación modal) */}
                       {zapato.activo ? (
                         <button
                           onClick={() => handlePromptInactivar(zapato)}
@@ -1244,32 +1334,15 @@ export default function Zapatos() {
           </tbody>
         </table>
 
-        {/* Barra de Paginación */}
-        <div className="px-6 py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-between">
-          <span className="text-xs text-gray-500">
-            Página actual: <span className="font-semibold text-gray-700">{filters.page}</span>
-          </span>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => handlePageChange(filters.page - 1)}
-              disabled={filters.page <= 1 || loading}
-              className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
-            >
-              &larr; Anterior
-            </button>
-            <span className="text-xs text-gray-600 font-semibold px-2">
-              {filters.page}
-            </span>
-            <button
-              onClick={() => handlePageChange(filters.page + 1)}
-              disabled={zapatos.length < filters.limit || loading}
-              className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
-            >
-              Siguiente &rarr;
-            </button>
-          </div>
-        </div>
+        {/* Barra de Paginación Unificada */}
+        <Pagination
+          currentPage={filters.page}
+          totalPages={totalPages || Math.max(1, Math.ceil(totalItems / filters.limit))}
+          itemsPerPage={filters.limit}
+          onPageChange={handlePageChange}
+          onLimitChange={handleLimitChange}
+          disabled={loading}
+        />
       </div>
 
       {/* MODAL: Crear / Editar Zapato (POST /zapatos ó PATCH /zapatos/:id) */}
@@ -1313,21 +1386,24 @@ export default function Zapatos() {
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSubmit(onSubmitZapato)} className="p-6">
+            <form onSubmit={handleSubmit(onSubmitZapato, onInvalidZapato)} noValidate className="p-6">
               {serverError && (
-                <div className="mb-4 p-3 bg-red-50 border-l-4 border-red-500 text-red-700 text-sm rounded">
-                  {serverError}
+                <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-start gap-2">
+                  <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>{serverError}</span>
                 </div>
               )}
 
               <div className="space-y-4">
-                {/* 1. Nombre del Modelo */}
+                {/* 1. Nombre del modelo */}
                 <div>
                   <label
                     htmlFor="nombre_modelo"
                     className="block text-sm font-semibold text-gray-700 mb-1"
                   >
-                    Nombre del Modelo <span className="text-red-500">*</span>
+                    Modelo <span className="text-red-500">*</span>
                   </label>
                   <input
                     id="nombre_modelo"
@@ -1341,19 +1417,15 @@ export default function Zapatos() {
                         value: 100,
                         message: 'El nombre no puede superar los 100 caracteres.',
                       },
-                      validate: (val) =>
-                        val.trim().length > 0 || 'El nombre no puede estar vacío ni contener solo espacios.',
+                      validate: (val) => {
+                        if (val && val.trim().length === 0) return 'El nombre no puede contener solo espacios.';
+                        return true;
+                      },
                     })}
-                    className={`w-full px-3.5 py-2.5 border rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 transition ${
-                      errors.nombre_modelo
-                        ? 'border-red-500 focus:ring-red-200'
-                        : 'border-gray-300 focus:ring-blue-200 focus:border-blue-600'
-                    }`}
+                    className="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
                   />
-                  {errors.nombre_modelo && (
-                    <p className="text-xs text-red-600 mt-1 font-medium">
-                      {errors.nombre_modelo.message}
-                    </p>
+                  {errors.nombre_modelo && errors.nombre_modelo.type !== 'required' && (
+                    <p className="text-red-500 text-xs mt-1">{errors.nombre_modelo.message}</p>
                   )}
                 </div>
 
@@ -1363,8 +1435,11 @@ export default function Zapatos() {
                     type="hidden"
                     {...register('id_marca', {
                       required: 'Debés seleccionar una marca.',
-                      validate: (val) =>
-                        (val !== '' && Number(val) > 0) || 'Seleccioná una marca válida.',
+                      validate: (val) => {
+                        if (!val && modalMarcaText.trim() !== '') return 'Seleccioná una marca válida de la lista.';
+                        if (val && Number(val) <= 0) return 'Seleccioná una marca válida.';
+                        return true;
+                      },
                     })}
                   />
                   <SearchableAutocompleteInput
@@ -1383,11 +1458,13 @@ export default function Zapatos() {
                     onTextChange={(val) => {
                       setModalMarcaText(val);
                     }}
-                    placeholder="Escribí para buscar marca (ej: Nike, Adidas)..."
-                    error={errors.id_marca?.message}
+                    placeholder="Ej: Nike, Adidas..."
                     disabled={isSubmitting || loadingAux}
                     emptyMessage="No se encontraron marcas para"
                   />
+                  {errors.id_marca && errors.id_marca.type !== 'required' && (
+                    <p className="text-red-500 text-xs mt-1">{errors.id_marca.message}</p>
+                  )}
                 </div>
 
                 {/* 3. Buscador con Autocompletado: Categoría (Requisitos 1 y 2) */}
@@ -1396,8 +1473,11 @@ export default function Zapatos() {
                     type="hidden"
                     {...register('id_categoria', {
                       required: 'Debés seleccionar una categoría.',
-                      validate: (val) =>
-                        (val !== '' && Number(val) > 0) || 'Seleccioná una categoría válida.',
+                      validate: (val) => {
+                        if (!val && modalCategoriaText.trim() !== '') return 'Seleccioná una categoría válida de la lista.';
+                        if (val && Number(val) <= 0) return 'Seleccioná una categoría válida.';
+                        return true;
+                      },
                     })}
                   />
                   <SearchableAutocompleteInput
@@ -1416,20 +1496,22 @@ export default function Zapatos() {
                     onTextChange={(val) => {
                       setModalCategoriaText(val);
                     }}
-                    placeholder="Escribí para buscar categoría (ej: Running, Urbana)..."
-                    error={errors.id_categoria?.message}
+                    placeholder="Ej: Running, Urbana..."
                     disabled={isSubmitting || loadingAux}
                     emptyMessage="No se encontraron categorías para"
                   />
+                  {errors.id_categoria && errors.id_categoria.type !== 'required' && (
+                    <p className="text-red-500 text-xs mt-1">{errors.id_categoria.message}</p>
+                  )}
                 </div>
 
-                {/* 4. Precio de Lista */}
+                {/* 4. Precio de lista */}
                 <div>
                   <label
                     htmlFor="precio_lista"
                     className="block text-sm font-semibold text-gray-700 mb-1"
                   >
-                    Precio de Lista ($) <span className="text-red-500">*</span>
+                    Precio <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
                     <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400 font-semibold text-sm">
@@ -1445,9 +1527,11 @@ export default function Zapatos() {
                       {...register('precio_lista', {
                         required: 'El precio de lista es obligatorio.',
                         validate: (val) => {
+                          if (val === '' || val === null || val === undefined) return true;
                           const num = Number(val);
                           if (isNaN(num)) return 'Debe ser un valor numérico válido.';
-                          if (num <= 0) return 'El valor debe ser mayor o igual a 0.01.';
+                          if (num < 0) return 'No se permiten números negativos.';
+                          if (num === 0) return 'El precio debe ser mayor a 0.';
                           return true;
                         },
                       })}
@@ -1463,17 +1547,11 @@ export default function Zapatos() {
                         }
                       }}
                       onInput={(e) => e.target.setCustomValidity('')}
-                      className={`w-full pl-8 pr-3.5 py-2.5 border rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 transition font-mono ${
-                        errors.precio_lista
-                          ? 'border-red-500 focus:ring-red-200'
-                          : 'border-gray-300 focus:ring-blue-200 focus:border-blue-600'
-                      }`}
+                      className="w-full pl-8 pr-3.5 py-2.5 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition font-mono"
                     />
                   </div>
-                  {errors.precio_lista && (
-                    <p className="text-xs text-red-600 mt-1 font-medium">
-                      {errors.precio_lista.message}
-                    </p>
+                  {errors.precio_lista && errors.precio_lista.type !== 'required' && (
+                    <p className="text-red-500 text-xs mt-1">{errors.precio_lista.message}</p>
                   )}
                 </div>
               </div>
@@ -1538,25 +1616,28 @@ export default function Zapatos() {
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSubmitAjuste(onSubmitAjustarPrecios)} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <form onSubmit={handleSubmitAjuste(onSubmitAjustarPrecios, onInvalidAjuste)} noValidate className="flex flex-col flex-1 min-h-0 overflow-hidden">
               <div className="p-5 overflow-y-auto space-y-3.5 flex-1">
                 {ajustarServerError && (
-                  <div className="p-3 bg-red-50 border-l-4 border-red-500 text-red-700 text-xs rounded">
-                    {ajustarServerError}
+                  <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-start gap-2">
+                    <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span>{ajustarServerError}</span>
                   </div>
                 )}
 
                 <p className="text-xs text-gray-500">
-                  Modificá de forma porcentual los precios de lista de todos los zapatos o filtrando por marca, categoría y rango de precio.
+                  Modificá de forma porcentual los precios de lista de todos los zapatos o filtrando por marca, categoría y/o rango de precio.
                 </p>
 
                 {/* 1. Input Porcentaje */}
                 <div>
                   <label
                     htmlFor="ajuste_porcentaje"
-                    className="block text-xs font-semibold text-gray-700 mb-1"
+                    className="block text-sm font-semibold text-gray-700 mb-1"
                   >
-                    Porcentaje de Ajuste (%) <span className="text-red-500">*</span>
+                    Porcentaje de ajuste (%) <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
                     <input
@@ -1579,42 +1660,16 @@ export default function Zapatos() {
                           return true;
                         },
                       })}
-                      onInvalid={(e) => {
-                        if (e.target.validity.rangeUnderflow) {
-                          e.target.setCustomValidity('El porcentaje no puede ser menor a -99%.');
-                        } else if (e.target.validity.rangeOverflow) {
-                          e.target.setCustomValidity('El porcentaje no puede ser mayor a 1000%.');
-                        } else if (e.target.validity.valueMissing) {
-                          e.target.setCustomValidity('El porcentaje es obligatorio.');
-                        } else if (Number(e.target.value) === 0) {
-                          e.target.setCustomValidity('El porcentaje no puede ser 0% (no generaría ningún cambio).');
-                        } else {
-                          e.target.setCustomValidity('');
-                        }
-                      }}
-                      onInput={(e) => {
-                        if (Number(e.target.value) === 0) {
-                          e.target.setCustomValidity('El porcentaje no puede ser 0% (no generaría ningún cambio).');
-                        } else {
-                          e.target.setCustomValidity('');
-                        }
-                      }}
-                      className={`w-full px-3 py-2 border rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 transition ${
-                        errorsAjuste.porcentaje
-                          ? 'border-red-500 focus:ring-red-200'
-                          : 'border-gray-300 focus:ring-blue-200 focus:border-blue-600'
-                      }`}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
                     />
                     <span className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-gray-400 font-bold text-sm">
                       %
                     </span>
                   </div>
-                  {errorsAjuste.porcentaje && (
-                    <p className="text-xs text-red-600 mt-1 font-medium">
-                      {errorsAjuste.porcentaje.message}
-                    </p>
+                  {errorsAjuste?.porcentaje && errorsAjuste.porcentaje.type !== 'required' && (
+                    <p className="text-red-500 text-xs mt-1">{errorsAjuste.porcentaje.message}</p>
                   )}
-                  <p className="text-[11px] text-gray-400 mt-0.5">
+                  <p className="text-[11px] text-gray-400 mt-1">
                     Positivo para aumento (+10%), negativo para descuento (-15%). Rango: -99% a +1000%.
                   </p>
                 </div>
@@ -1622,7 +1677,15 @@ export default function Zapatos() {
                 {/* 2 & 3. Marca y Categoría en 2 Columnas */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <input type="hidden" {...registerAjuste('id_marca')} />
+                    <input
+                      type="hidden"
+                      {...registerAjuste('id_marca', {
+                        validate: (val) => {
+                          if (!val && ajusteMarcaText.trim() !== '') return 'Seleccioná una marca válida de la lista.';
+                          return true;
+                        },
+                      })}
+                    />
                     <SearchableAutocompleteInput
                       label="Marca"
                       required={false}
@@ -1633,7 +1696,7 @@ export default function Zapatos() {
                       textValue={ajusteMarcaText}
                       initialOptions={marcasList.map((m) => ({ id: m.id_marca, name: m.nombre_marca }))}
                       onSelect={({ id, name }) => {
-                        setValueAjuste('id_marca', id);
+                        setValueAjuste('id_marca', id, { shouldValidate: true });
                         setAjusteMarcaText(name);
                       }}
                       onTextChange={(val) => {
@@ -1644,10 +1707,21 @@ export default function Zapatos() {
                       emptyMessage="No se encontraron marcas para"
                       optionalLabel="-- Todas las marcas --"
                     />
+                    {errorsAjuste?.id_marca && errorsAjuste.id_marca.type !== 'required' && (
+                      <p className="text-red-500 text-xs mt-1">{errorsAjuste.id_marca.message}</p>
+                    )}
                   </div>
 
                   <div>
-                    <input type="hidden" {...registerAjuste('id_categoria')} />
+                    <input
+                      type="hidden"
+                      {...registerAjuste('id_categoria', {
+                        validate: (val) => {
+                          if (!val && ajusteCategoriaText.trim() !== '') return 'Seleccioná una categoría válida de la lista.';
+                          return true;
+                        },
+                      })}
+                    />
                     <SearchableAutocompleteInput
                       label="Categoría"
                       required={false}
@@ -1658,7 +1732,7 @@ export default function Zapatos() {
                       textValue={ajusteCategoriaText}
                       initialOptions={categoriasList.map((c) => ({ id: c.id_categoria, name: c.nombre_categoria }))}
                       onSelect={({ id, name }) => {
-                        setValueAjuste('id_categoria', id);
+                        setValueAjuste('id_categoria', id, { shouldValidate: true });
                         setAjusteCategoriaText(name);
                       }}
                       onTextChange={(val) => {
@@ -1669,18 +1743,21 @@ export default function Zapatos() {
                       emptyMessage="No se encontraron categorías para"
                       optionalLabel="-Todas las categorías-"
                     />
+                    {errorsAjuste?.id_categoria && errorsAjuste.id_categoria.type !== 'required' && (
+                      <p className="text-red-500 text-xs mt-1">{errorsAjuste.id_categoria.message}</p>
+                    )}
                   </div>
                 </div>
 
-                {/* 4. Rango de Precios en 2 Columnas */}
+                {/* 4. Rango de precios en 2 Columnas */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Precio Mínimo */}
+                  {/* Precio mínimo */}
                   <div>
                     <label
                       htmlFor="ajuste_precioMin"
-                      className="block text-xs font-semibold text-gray-700 mb-1"
+                      className="block text-sm font-semibold text-gray-700 mb-1"
                     >
-                      Precio Mínimo ($) <span className="text-xs font-normal text-gray-400"></span>
+                      Precio mínimo <span className="text-xs font-normal text-gray-400"></span>
                     </label>
                     <div className="relative">
                       <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400 font-semibold text-xs">
@@ -1698,13 +1775,13 @@ export default function Zapatos() {
                             if (val === '' || val === null || val === undefined) return true;
                             const num = Number(val);
                             if (isNaN(num)) return 'Debe ser un número válido.';
-                            if (num < 0) return 'El valor debe ser mayor o igual a 0.';
+                            if (num < 0) return 'No se permiten números negativos.';
                             return true;
                           },
                         })}
                         onInvalid={(e) => {
                           if (e.target.validity.rangeUnderflow) {
-                            e.target.setCustomValidity('El valor debe ser mayor o igual a 0.');
+                            e.target.setCustomValidity('No se permiten números negativos.');
                           } else {
                             e.target.setCustomValidity('');
                           }
@@ -1713,20 +1790,18 @@ export default function Zapatos() {
                         className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
                       />
                     </div>
-                    {errorsAjuste.precioMin && (
-                      <p className="text-xs text-red-600 mt-1 font-medium">
-                        {errorsAjuste.precioMin.message}
-                      </p>
+                    {errorsAjuste?.precioMin && errorsAjuste.precioMin.type !== 'required' && (
+                      <p className="text-red-500 text-xs mt-1">{errorsAjuste.precioMin.message}</p>
                     )}
                   </div>
 
-                  {/* Precio Máximo */}
+                  {/* Precio máximo */}
                   <div>
                     <label
                       htmlFor="ajuste_precioMax"
-                      className="block text-xs font-semibold text-gray-700 mb-1"
+                      className="block text-sm font-semibold text-gray-700 mb-1"
                     >
-                      Precio Máximo ($) <span className="text-xs font-normal text-gray-400"></span>
+                      Precio máximo <span className="text-xs font-normal text-gray-400"></span>
                     </label>
                     <div className="relative">
                       <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400 font-semibold text-xs">
@@ -1744,13 +1819,13 @@ export default function Zapatos() {
                             if (val === '' || val === null || val === undefined) return true;
                             const num = Number(val);
                             if (isNaN(num)) return 'Debe ser un número válido.';
-                            if (num < 0) return 'El valor debe ser mayor o igual a 0.';
+                            if (num < 0) return 'No se permiten números negativos.';
                             return true;
                           },
                         })}
                         onInvalid={(e) => {
                           if (e.target.validity.rangeUnderflow) {
-                            e.target.setCustomValidity('El valor debe ser mayor o igual a 0.');
+                            e.target.setCustomValidity('No se permiten números negativos.');
                           } else {
                             e.target.setCustomValidity('');
                           }
@@ -1759,10 +1834,8 @@ export default function Zapatos() {
                         className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
                       />
                     </div>
-                    {errorsAjuste.precioMax && (
-                      <p className="text-xs text-red-600 mt-1 font-medium">
-                        {errorsAjuste.precioMax.message}
-                      </p>
+                    {errorsAjuste?.precioMax && errorsAjuste.precioMax.type !== 'required' && (
+                      <p className="text-red-500 text-xs mt-1">{errorsAjuste.precioMax.message}</p>
                     )}
                   </div>
                 </div>

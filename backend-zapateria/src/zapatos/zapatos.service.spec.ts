@@ -27,6 +27,7 @@ const mockPrismaService = {
     findFirst:  vi.fn(),
     findUnique: vi.fn(),
     update:     vi.fn(),
+    count:      vi.fn(),
   },
   $transaction: vi.fn((callbackOrOps) => {
     if (typeof callbackOrOps === 'function') {
@@ -165,13 +166,16 @@ describe('ZapatosService (Unit Tests)', () => {
     ];
 
     mockPrismaService.modelos_zapatos.findMany.mockResolvedValue(zapatosHistorico);
+    mockPrismaService.modelos_zapatos.count.mockResolvedValue(2);
 
     // ACT ─────────────────────────────────────────────────────────────────────
     const resultado = await service.findAll();
 
     // ASSERT ──────────────────────────────────────────────────────────────────
-    expect(resultado).toHaveLength(2);
-    expect(resultado).toEqual(zapatosHistorico);
+    expect(resultado.data).toHaveLength(2);
+    expect(resultado.data).toEqual(zapatosHistorico);
+    expect(resultado.meta.total).toBe(2);
+    expect(resultado.meta.lastPage).toBe(1);
 
     // El servicio NO debe incluir la propiedad activo en el where
     expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
@@ -196,13 +200,16 @@ describe('ZapatosService (Unit Tests)', () => {
     // ARRANGE ─────────────────────────────────────────────────────────────────
     const zapatoActivo = { id_modelo: 1, nombre_modelo: 'Air Max 90', precio_lista: 89999, activo: true, marca_activa: true, categoria_activa: true };
     mockPrismaService.modelos_zapatos.findMany.mockResolvedValue([zapatoActivo]);
+    mockPrismaService.modelos_zapatos.count.mockResolvedValue(1);
 
     // ACT ─────────────────────────────────────────────────────────────────────
     const resultado = await service.findAll({ activo: true });
 
     // ASSERT ──────────────────────────────────────────────────────────────────
-    expect(resultado).toHaveLength(1);
-    expect(resultado[0]).toEqual(zapatoActivo);
+    expect(resultado.data).toHaveLength(1);
+    expect(resultado.data[0]).toEqual(zapatoActivo);
+    expect(resultado.meta.total).toBe(1);
+    expect(resultado.meta.lastPage).toBe(1);
 
     expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
       skip: 0,
@@ -224,13 +231,16 @@ describe('ZapatosService (Unit Tests)', () => {
     // ARRANGE ─────────────────────────────────────────────────────────────────
     const zapatoInactivo = { id_modelo: 2, nombre_modelo: 'Modelo Dado de Baja', precio_lista: 49999, activo: false, marca_activa: true, categoria_activa: true };
     mockPrismaService.modelos_zapatos.findMany.mockResolvedValue([zapatoInactivo]);
+    mockPrismaService.modelos_zapatos.count.mockResolvedValue(1);
 
     // ACT ─────────────────────────────────────────────────────────────────────
     const resultado = await service.findAll({ activo: false });
 
     // ASSERT ──────────────────────────────────────────────────────────────────
-    expect(resultado).toHaveLength(1);
-    expect(resultado[0]).toEqual(zapatoInactivo);
+    expect(resultado.data).toHaveLength(1);
+    expect(resultado.data[0]).toEqual(zapatoInactivo);
+    expect(resultado.meta.total).toBe(1);
+    expect(resultado.meta.lastPage).toBe(1);
 
     expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
       skip: 0,

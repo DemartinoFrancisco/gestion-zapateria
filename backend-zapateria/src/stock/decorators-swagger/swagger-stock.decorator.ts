@@ -11,9 +11,7 @@ export function DocCrearStock() {
   return applyDecorators(
     ApiOperation({
       summary: 'Registrar un talle para un modelo de zapato (inicializado con stock 0)',
-      description:
-        'Abre el registro de un nuevo talle en inventario para un modelo de zapato. El talle se inicializa obligatoriamente con stock_actual en 0; cualquier ingreso físico posterior debe registrarse a través del módulo de Movimientos.',
-    }),
+      }),
     ApiResponse({
       status: 201,
       description: 'Talle registrado en inventario con éxito (stock inicial: 0)',
@@ -39,7 +37,7 @@ export function DocListarStock() {
     ApiOperation({ summary: 'Listar todos los registros de inventario' }),
     ApiResponse({
       status: 200,
-      description: 'Listado completo del stock de talles',
+      description: 'Listado completo del stock',
     }),
   );
 }
@@ -48,7 +46,7 @@ export function DocObtenerStockPorModelo() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Obtener todos los talles y stock de un modelo de zapato específico',
+        'Listar todos los talles y stock de un modelo de zapato específico',
     }),
     ApiResponse({
       status: 200,
@@ -72,7 +70,7 @@ export function DocEliminarStock() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Eliminar físicamente un registro de inventario (Hard Delete)',
+        'Eliminar un registro de inventario (Hard Delete)',
     }),
     ApiResponse({
       status: 200,

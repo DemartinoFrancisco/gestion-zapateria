@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import api from '../api/axiosConfig';
+import Pagination from '../components/Pagination';
+import TotalIndicator from '../components/TotalIndicator';
 
 export default function Marcas() {
   const [marcas, setMarcas] = useState([]);
@@ -9,7 +11,9 @@ export default function Marcas() {
 
   // Paginación
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
 
   // Buscador en tiempo real
   const [searchTerm, setSearchTerm] = useState('');
@@ -47,20 +51,21 @@ export default function Marcas() {
   });
 
   // GET /marcas: Obtener listado de marcas con paginación
-  const fetchMarcas = useCallback(async (page = 1) => {
+  const fetchMarcas = useCallback(async (page = 1, limit = pageSize) => {
     try {
       setLoading(true);
       setFetchError(null);
-      const response = await api.get(`/marcas?page=${page}&limit=10`);
+      const response = await api.get(`/marcas?page=${page}&limit=${limit}`);
       setMarcas(response.data?.data || []);
       setTotalPages(response.data?.meta?.lastPage || 1);
+      setTotalItems(response.data?.meta?.total || 0);
     } catch (err) {
       console.error('Error al cargar las marcas', err);
       setFetchError('No se pudo conectar con el servidor para obtener las marcas.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pageSize]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -71,6 +76,7 @@ export default function Marcas() {
         if (!isCancelled) {
           setMarcas(response.data?.data || []);
           setTotalPages(response.data?.meta?.lastPage || 1);
+          setTotalItems(response.data?.meta?.total || 0);
           setFetchError(null);
         }
       } catch (err) {
@@ -94,13 +100,13 @@ export default function Marcas() {
 
   const handlePageChange = (newPage) => {
     setCurrentPage(newPage);
-    fetchMarcas(newPage);
+    fetchMarcas(newPage, pageSize);
   };
 
-  const handlePrevPage = () => {
-    if (currentPage > 1) {
-      handlePageChange(currentPage - 1);
-    }
+  const handleLimitChange = (newLimit) => {
+    setPageSize(newLimit);
+    setCurrentPage(1);
+    fetchMarcas(1, newLimit);
   };
 
   // Filtrado reactivo en memoria por Nombre o por ID
@@ -119,16 +125,17 @@ export default function Marcas() {
   // Si no hay búsqueda, se usa el totalPages del backend.
   const effectiveTotalPages = useMemo(() => {
     if (searchTerm.trim()) {
-      return Math.ceil(filteredMarcas.length / 10) || 1;
+      return Math.ceil(filteredMarcas.length / pageSize) || 1;
     }
     return totalPages;
-  }, [searchTerm, filteredMarcas.length, totalPages]);
+  }, [searchTerm, filteredMarcas.length, pageSize, totalPages]);
 
-  const handleNextPage = () => {
-    if (currentPage < effectiveTotalPages && filteredMarcas.length >= 10) {
-      handlePageChange(currentPage + 1);
+  const effectiveTotalItems = useMemo(() => {
+    if (searchTerm.trim()) {
+      return filteredMarcas.length;
     }
-  };
+    return totalItems || marcas.length;
+  }, [searchTerm, filteredMarcas.length, totalItems, marcas.length]);
 
   // Manejador de cambio en el buscador: si no estamos en la página 1, se vuelve a la página 1
   const handleSearchChange = (value) => {
@@ -171,9 +178,18 @@ export default function Marcas() {
     reset({ nombre_marca: '' });
   };
 
+  // Validación interceptada cuando faltan campos obligatorios
+  const onInvalidMarca = () => {
+    setServerError('Faltan completar campos obligatorios');
+  };
+
   // POST /marcas o PATCH /marcas/:id
   const onSubmitMarca = async (data) => {
-    const cleanNombre = data.nombre_marca.trim();
+    const cleanNombre = (data.nombre_marca || '').trim();
+    if (!cleanNombre) {
+      setServerError('Faltan completar campos obligatorios');
+      return;
+    }
     setServerError('');
 
     try {
@@ -368,9 +384,14 @@ export default function Marcas() {
           )}
         </div>
 
-        <div className="text-xs text-gray-500 font-medium">
-          Total: <span className="font-semibold text-gray-800">{filteredMarcas.length}</span> {filteredMarcas.length === 1 ? 'marca' : 'marcas'} {searchTerm && `(filtradas de ${marcas.length})`}
-        </div>
+        <TotalIndicator
+          total={searchTerm.trim() ? filteredMarcas.length : totalItems}
+          totalGlobal={totalItems}
+          hasFilters={Boolean(searchTerm.trim())}
+          singular="marca"
+          plural="marcas"
+          gender="f"
+        />
       </div>
 
       {/* Error de Conexión */}
@@ -511,37 +532,16 @@ export default function Marcas() {
           </tbody>
         </table>
 
-        {/* Controles de Paginación */}
-        <div className="flex flex-col sm:flex-row items-center justify-between px-6 py-4 bg-gray-50 border-t border-gray-200 gap-3">
-          <button
-            type="button"
-            onClick={handlePrevPage}
-            disabled={currentPage <= 1 || loading}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" />
-            </svg>
-            <span>Anterior</span>
-          </button>
-
-          <span className="text-sm font-medium text-gray-600">
-            Página <span className="font-semibold text-gray-800">{currentPage}</span> de{' '}
-            <span className="font-semibold text-gray-800">{effectiveTotalPages}</span>
-          </span>
-
-          <button
-            type="button"
-            onClick={handleNextPage}
-            disabled={currentPage >= effectiveTotalPages || filteredMarcas.length < 10 || loading}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
-          >
-            <span>Siguiente</span>
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-        </div>
+        {/* Controles de Paginación Unificada */}
+        <Pagination
+          currentPage={currentPage}
+          totalPages={effectiveTotalPages}
+          totalItems={effectiveTotalItems}
+          itemsPerPage={pageSize}
+          onPageChange={handlePageChange}
+          onLimitChange={handleLimitChange}
+          disabled={loading}
+        />
       </div>
 
       {/* MODAL: Crear / Editar Marca (react-hook-form) */}
@@ -585,19 +585,22 @@ export default function Marcas() {
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSubmit(onSubmitMarca)} className="p-6">
+            <form onSubmit={handleSubmit(onSubmitMarca, onInvalidMarca)} noValidate className="p-6">
               {serverError && (
-                <div className="mb-4 p-3 bg-red-50 border-l-4 border-red-500 text-red-700 text-sm rounded">
-                  {serverError}
+                <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-start gap-2">
+                  <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>{serverError}</span>
                 </div>
               )}
 
               <div className="mb-6">
                 <label
                   htmlFor="nombre_marca"
-                  className="block text-sm font-semibold text-gray-700 mb-2"
+                  className="block text-sm font-semibold text-gray-700 mb-1"
                 >
-                  Nombre de la marca <span className="text-red-500">*</span>
+                  Marca <span className="text-red-500">*</span>
                 </label>
                 <input
                   id="nombre_marca"
@@ -611,19 +614,15 @@ export default function Marcas() {
                       value: 50,
                       message: 'El nombre no puede superar los 50 caracteres.',
                     },
-                    validate: (val) =>
-                      val.trim().length > 0 || 'El nombre no puede estar vacío ni contener solo espacios.',
+                    validate: (val) => {
+                      if (val && val.trim().length === 0) return 'El nombre no puede contener solo espacios.';
+                      return true;
+                    },
                   })}
-                  className={`w-full px-3.5 py-2.5 border rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 transition ${
-                    errors.nombre_marca
-                      ? 'border-red-500 focus:ring-red-200'
-                      : 'border-gray-300 focus:ring-blue-200 focus:border-blue-600'
-                  }`}
+                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-lg text-gray-800 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
                 />
-                {errors.nombre_marca && (
-                  <p className="text-xs text-red-600 mt-1 font-medium">
-                    {errors.nombre_marca.message}
-                  </p>
+                {errors.nombre_marca && errors.nombre_marca.type !== 'required' && (
+                  <p className="text-red-500 text-xs mt-1">{errors.nombre_marca.message}</p>
                 )}
                 <p className="text-xs text-gray-400 mt-1">Máximo 50 caracteres. No se permiten nombres repetidos.</p>
               </div>

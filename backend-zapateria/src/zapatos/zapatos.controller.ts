@@ -9,6 +9,7 @@ import {
   Query,
   ParseIntPipe,
 } from '@nestjs/common';
+import { ApiExcludeEndpoint } from '@nestjs/swagger';
 import { ZapatosService } from './zapatos.service.js';
 import { CreateZapatoDto } from './dto/create-zapato.dto.js';
 import { UpdateZapatoDto } from './dto/update-zapato.dto.js';
@@ -21,8 +22,8 @@ import {
   DocListarZapatos,
   DocObtenerZapato,
   DocActualizarZapato,
+  DocInactivarZapato,
   DocActivarZapato,
-  DocEliminarZapato,
 } from './decorators-swagger/swagger-zapatos.decorator.js';
 
 @DocZapatos()
@@ -30,6 +31,9 @@ import {
 export class ZapatosController {
   constructor(private readonly zapatosService: ZapatosService) {}
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // POST /zapatos — Registrar nuevo modelo de zapato
+  // ─────────────────────────────────────────────────────────────────────────
   @Post()
   @DocCrearZapato()
   create(@Body() createZapatoDto: CreateZapatoDto) {
@@ -37,16 +41,7 @@ export class ZapatosController {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // PATCH /zapatos/ajustar-precios — Ajuste masivo por porcentaje
-  // ─────────────────────────────────────────────────────────────────────────
-  @Patch('ajustar-precios')
-  @DocAjustarPrecios()
-  ajustarPrecios(@Body() ajustarPreciosDto: AjustarPreciosDto) {
-    return this.zapatosService.ajustarPrecios(ajustarPreciosDto);
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // GET /zapatos — lista con filtros opcionales y paginación
+  // GET /zapatos — Lista con filtros opcionales y paginación
   // ─────────────────────────────────────────────────────────────────────────
   @Get()
   @DocListarZapatos()
@@ -60,6 +55,16 @@ export class ZapatosController {
     return this.zapatosService.findOne(id);
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // PATCH /zapatos/ajustar-precios — Ajuste masivo por porcentaje
+  // Debe declararse ANTES de ':id' para evitar colisiones de rutas en Express
+  // ─────────────────────────────────────────────────────────────────────────
+  @Patch('ajustar-precios')
+  @DocAjustarPrecios()
+  ajustarPrecios(@Body() ajustarPreciosDto: AjustarPreciosDto) {
+    return this.zapatosService.ajustarPrecios(ajustarPreciosDto);
+  }
+
   @Patch(':id')
   @DocActualizarZapato()
   update(
@@ -67,6 +72,15 @@ export class ZapatosController {
     @Body() updateZapatoDto: UpdateZapatoDto,
   ) {
     return this.zapatosService.update(id, updateZapatoDto);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // PATCH /zapatos/:id/inactivar — Inactivación lógica individual (activo: false)
+  // ─────────────────────────────────────────────────────────────────────────
+  @Patch(':id/inactivar')
+  @DocInactivarZapato()
+  inactivar(@Param('id', ParseIntPipe) id: number) {
+    return this.zapatosService.remove(id);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -78,8 +92,9 @@ export class ZapatosController {
     return this.zapatosService.activar(id);
   }
 
+  // Compatibilidad hacia atrás (excluido de Swagger para mostrar solo PATCH)
   @Delete(':id')
-  @DocEliminarZapato()
+  @ApiExcludeEndpoint()
   remove(@Param('id', ParseIntPipe) id: number) {
     return this.zapatosService.remove(id);
   }
