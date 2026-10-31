@@ -298,5 +298,43 @@ describe('MovimientosService', () => {
         }),
       );
     });
+
+    it('debería filtrar únicamente por fechaHasta expandiendo el fin del día a las 23:59:59.999', async () => {
+      // 1. ARRANGE
+      mockPrismaService.movimientos_stock.findMany.mockResolvedValue([]);
+      mockPrismaService.movimientos_stock.count.mockResolvedValue(0);
+
+      // 2. ACT
+      await service.findAll({ fechaHasta: '2026-10-31' });
+
+      // 3. ASSERT: Verificamos que se haya calculado la fecha límite con lte
+      expect(mockPrismaService.movimientos_stock.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            fecha_hora: expect.objectContaining({
+              lte: expect.any(Date),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('debería filtrar por tipo SALIDA correctamente', async () => {
+      // 1. ARRANGE
+      mockPrismaService.movimientos_stock.findMany.mockResolvedValue([]);
+      mockPrismaService.movimientos_stock.count.mockResolvedValue(0);
+
+      // 2. ACT
+      await service.findAll({ tipo: movimientos_stock_tipo.SALIDA });
+
+      // 3. ASSERT
+      expect(mockPrismaService.movimientos_stock.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            tipo: movimientos_stock_tipo.SALIDA,
+          }),
+        }),
+      );
+    });
   });
 });

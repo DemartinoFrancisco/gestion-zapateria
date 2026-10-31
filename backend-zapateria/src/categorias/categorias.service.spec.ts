@@ -214,6 +214,138 @@ describe('CategoriasService (Unit Tests)', () => {
       take: 10,
     });
   });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 8: findOne() exitoso
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería retornar la categoría encontrada cuando el ID existe', async () => {
+    // 1. ARRANGE
+    const idCat = 1;
+    const catEsperada = { id_categoria: idCat, nombre_categoria: 'Botas' };
+    mockPrismaService.categorias.findUnique.mockResolvedValue(catEsperada);
+
+    // 2. ACT
+    const resultado = await service.findOne(idCat);
+
+    // 3. ASSERT
+    expect(resultado).toEqual(catEsperada);
+    expect(mockPrismaService.categorias.findUnique).toHaveBeenCalledWith({
+      where: { id_categoria: idCat },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 9: update() exitoso
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería actualizar el nombre de la categoría correctamente', async () => {
+    // 1. ARRANGE
+    const idCat = 1;
+    const catExistente = { id_categoria: idCat, nombre_categoria: 'Botas' };
+    const dtoUpdate = { nombre_categoria: 'Botas de Montaña' };
+    const catActualizada = { id_categoria: idCat, nombre_categoria: 'Botas de Montaña' };
+
+    mockPrismaService.categorias.findUnique.mockResolvedValue(catExistente);
+    mockPrismaService.categorias.update.mockResolvedValue(catActualizada);
+
+    // 2. ACT
+    const resultado = await service.update(idCat, dtoUpdate);
+
+    // 3. ASSERT
+    expect(resultado).toEqual(catActualizada);
+    expect(mockPrismaService.categorias.update).toHaveBeenCalledWith({
+      where: { id_categoria: idCat },
+      data: dtoUpdate,
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 10: update() con colisión de nombre único (Error P2002)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar ConflictException si el nuevo nombre de categoría ya existe (P2002)', async () => {
+    // 1. ARRANGE
+    const idCat = 1;
+    const catExistente = { id_categoria: idCat, nombre_categoria: 'Botas' };
+    const dtoUpdate = { nombre_categoria: 'Sandalias' };
+
+    mockPrismaService.categorias.findUnique.mockResolvedValue(catExistente);
+    const errorP2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: '7.0.0',
+    });
+    mockPrismaService.categorias.update.mockRejectedValue(errorP2002);
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.update(idCat, dtoUpdate)).rejects.toThrow(ConflictException);
+    await expect(service.update(idCat, dtoUpdate)).rejects.toThrow('La categoría "Sandalias" ya existe');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 11: update() cuando la categoría no existe
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar NotFoundException al intentar actualizar una categoría inexistente', async () => {
+    // 1. ARRANGE
+    const idInexistente = 999;
+    mockPrismaService.categorias.findUnique.mockResolvedValue(null);
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.update(idInexistente, { nombre_categoria: 'Nueva' })).rejects.toThrow(NotFoundException);
+    expect(mockPrismaService.categorias.update).not.toHaveBeenCalled();
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 12: remove() exitoso (sin zapatos asociados)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería eliminar físicamente la categoría si existe y no tiene modelos asociados', async () => {
+    // 1. ARRANGE
+    const idCat = 3;
+    const catExistente = { id_categoria: idCat, nombre_categoria: 'Pantuflas' };
+
+    mockPrismaService.categorias.findUnique.mockResolvedValue(catExistente);
+    mockPrismaService.categorias.delete.mockResolvedValue(catExistente);
+
+    // 2. ACT
+    const resultado = await service.remove(idCat);
+
+    // 3. ASSERT
+    expect(resultado).toEqual(catExistente);
+    expect(mockPrismaService.categorias.delete).toHaveBeenCalledWith({
+      where: { id_categoria: idCat },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 13: Manejo de errores no capturados (rethrow genérico)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería relanzar cualquier error inesperado en create() que no sea P2002', async () => {
+    // 1. ARRANGE
+    const errorGenerico = new Error('Database connection failed');
+    mockPrismaService.categorias.create.mockRejectedValue(errorGenerico);
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.create({ nombre_categoria: 'Running' })).rejects.toThrow('Database connection failed');
+  });
+
+  it('debería relanzar cualquier error inesperado en remove() que no sea P2003', async () => {
+    // 1. ARRANGE
+    const idCat = 4;
+    mockPrismaService.categorias.findUnique.mockResolvedValue({ id_categoria: idCat, nombre_categoria: 'Urbana' });
+    const errorInesperado = new Error('Internal database timeout');
+    mockPrismaService.categorias.delete.mockRejectedValue(errorInesperado);
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.remove(idCat)).rejects.toThrow('Internal database timeout');
+  });
+
+  it('debería relanzar cualquier error inesperado en update() que no sea P2002', async () => {
+    // 1. ARRANGE
+    const idCat = 5;
+    mockPrismaService.categorias.findUnique.mockResolvedValue({ id_categoria: idCat, nombre_categoria: 'Casual' });
+    const errorInesperado = new Error('Lock wait timeout');
+    mockPrismaService.categorias.update.mockRejectedValue(errorInesperado);
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.update(idCat, { nombre_categoria: 'Casual Elegante' })).rejects.toThrow('Lock wait timeout');
+  });
 });
 
 

@@ -202,4 +202,136 @@ describe('MarcasService (Unit Tests)', () => {
       take: 10,
     });
   });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 8: findOne() exitoso
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería retornar los datos de la marca cuando existe el ID buscado', async () => {
+    // 1. ARRANGE: Preparamos la marca existente en la base de datos
+    const idMarca = 1;
+    const marcaEsperada = { id_marca: idMarca, nombre_marca: 'Nike' };
+    mockPrismaService.marcas.findUnique.mockResolvedValue(marcaEsperada);
+
+    // 2. ACT: Invocamos el método findOne
+    const resultado = await service.findOne(idMarca);
+
+    // 3. ASSERT: Verificamos que devuelva la marca y se haya consultado con el ID correcto
+    expect(resultado).toEqual(marcaEsperada);
+    expect(mockPrismaService.marcas.findUnique).toHaveBeenCalledWith({
+      where: { id_marca: idMarca },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 9: update() exitoso
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería actualizar el nombre de la marca correctamente si existe y no colisiona', async () => {
+    // 1. ARRANGE: Marca existente y nuevos datos
+    const idMarca = 1;
+    const marcaExistente = { id_marca: idMarca, nombre_marca: 'Nike' };
+    const dtoActualizacion = { nombre_marca: 'Nike Original' };
+    const marcaActualizada = { id_marca: idMarca, nombre_marca: 'Nike Original' };
+
+    mockPrismaService.marcas.findUnique.mockResolvedValue(marcaExistente);
+    mockPrismaService.marcas.update.mockResolvedValue(marcaActualizada);
+
+    // 2. ACT: Ejecutamos la actualización
+    const resultado = await service.update(idMarca, dtoActualizacion);
+
+    // 3. ASSERT: Verificamos que devuelva el registro actualizado y se llame con where y data
+    expect(resultado).toEqual(marcaActualizada);
+    expect(mockPrismaService.marcas.update).toHaveBeenCalledWith({
+      where: { id_marca: idMarca },
+      data: dtoActualizacion,
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 10: update() con nombre duplicado (Error P2002)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar ConflictException si el nuevo nombre de marca ya está en uso (P2002)', async () => {
+    // 1. ARRANGE: La marca existe, pero el nuevo nombre ya pertenece a otra fila
+    const idMarca = 1;
+    const marcaExistente = { id_marca: idMarca, nombre_marca: 'Nike' };
+    const dtoActualizacion = { nombre_marca: 'Adidas' };
+
+    mockPrismaService.marcas.findUnique.mockResolvedValue(marcaExistente);
+    const errorP2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: '7.0.0',
+    });
+    mockPrismaService.marcas.update.mockRejectedValue(errorP2002);
+
+    // 2. ACT & 3. ASSERT: Se espera ConflictException con mensaje explicativo
+    await expect(service.update(idMarca, dtoActualizacion)).rejects.toThrow(ConflictException);
+    await expect(service.update(idMarca, dtoActualizacion)).rejects.toThrow('La marca "Adidas" ya existe');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 11: update() cuando la marca no existe
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar NotFoundException al intentar actualizar una marca inexistente', async () => {
+    // 1. ARRANGE: findUnique devuelve null
+    const idInexistente = 999;
+    mockPrismaService.marcas.findUnique.mockResolvedValue(null);
+
+    // 2. ACT & 3. ASSERT: Debe fallar en la verificación previa de findOne
+    await expect(service.update(idInexistente, { nombre_marca: 'Marca Fantasma' })).rejects.toThrow(NotFoundException);
+    expect(mockPrismaService.marcas.update).not.toHaveBeenCalled();
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 12: remove() exitoso (sin zapatos asociados)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería eliminar físicamente la marca si existe y no tiene zapatos asociados', async () => {
+    // 1. ARRANGE: Marca existente sin restricciones
+    const idMarca = 2;
+    const marcaExistente = { id_marca: idMarca, nombre_marca: 'Reebok' };
+
+    mockPrismaService.marcas.findUnique.mockResolvedValue(marcaExistente);
+    mockPrismaService.marcas.delete.mockResolvedValue(marcaExistente);
+
+    // 2. ACT: Invocamos el borrado físico
+    const resultado = await service.remove(idMarca);
+
+    // 3. ASSERT: Devuelve la marca borrada y Prisma ejecutó delete
+    expect(resultado).toEqual(marcaExistente);
+    expect(mockPrismaService.marcas.delete).toHaveBeenCalledWith({
+      where: { id_marca: idMarca },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 13: Manejo de errores no capturados (rethrow genérico en create y remove)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería relanzar cualquier error inesperado en create() que no sea P2002', async () => {
+    // 1. ARRANGE: Error genérico de base de datos o conexión
+    const errorGenerico = new Error('Database connection timeout');
+    mockPrismaService.marcas.create.mockRejectedValue(errorGenerico);
+
+    // 2. ACT & 3. ASSERT: El servicio debe dejar pasar el error sin capturarlo como ConflictException
+    await expect(service.create({ nombre_marca: 'Puma' })).rejects.toThrow('Database connection timeout');
+  });
+
+  it('debería relanzar cualquier error inesperado en remove() que no sea P2003', async () => {
+    // 1. ARRANGE: La marca existe, pero delete falla por error genérico
+    const idMarca = 3;
+    mockPrismaService.marcas.findUnique.mockResolvedValue({ id_marca: idMarca, nombre_marca: 'Vans' });
+    const errorInesperado = new Error('Disk full');
+    mockPrismaService.marcas.delete.mockRejectedValue(errorInesperado);
+
+    // 2. ACT & 3. ASSERT: Se relanza la excepción original
+    await expect(service.remove(idMarca)).rejects.toThrow('Disk full');
+  });
+
+  it('debería relanzar cualquier error inesperado en update() que no sea P2002', async () => {
+    // 1. ARRANGE: La marca existe, pero update falla por error no conocido
+    const idMarca = 4;
+    mockPrismaService.marcas.findUnique.mockResolvedValue({ id_marca: idMarca, nombre_marca: 'Converse' });
+    const errorInesperado = new Error('Deadlock detected');
+    mockPrismaService.marcas.update.mockRejectedValue(errorInesperado);
+
+    // 2. ACT & 3. ASSERT: Se relanza el error
+    await expect(service.update(idMarca, { nombre_marca: 'Converse All Star' })).rejects.toThrow('Deadlock detected');
+  });
 });

@@ -414,4 +414,226 @@ describe('ZapatosService (Unit Tests)', () => {
       'El porcentaje no puede ser 0% (no generaría ningún cambio).',
     );
   });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 10 — findOne() exitoso
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería retornar el zapato cuando existe en la base de datos y está activo', async () => {
+    // 1. ARRANGE
+    const idZapato = 1;
+    const zapatoMock = {
+      id_modelo: idZapato,
+      nombre_modelo: 'Air Max 90',
+      precio_lista: 89999,
+      activo: true,
+    };
+    mockPrismaService.modelos_zapatos.findFirst.mockResolvedValue(zapatoMock);
+
+    // 2. ACT
+    const resultado = await service.findOne(idZapato);
+
+    // 3. ASSERT
+    expect(resultado).toEqual(zapatoMock);
+    expect(mockPrismaService.modelos_zapatos.findFirst).toHaveBeenCalledWith({
+      where: { id_modelo: idZapato, activo: true },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 11 — remove() borrado lógico
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería realizar el borrado lógico cambiando la bandera a activo: false', async () => {
+    // 1. ARRANGE
+    const idZapato = 2;
+    const zapatoActivo = {
+      id_modelo: idZapato,
+      nombre_modelo: 'Superstar',
+      activo: true,
+    };
+    const zapatoInactivado = {
+      ...zapatoActivo,
+      activo: false,
+    };
+
+    mockPrismaService.modelos_zapatos.findFirst.mockResolvedValue(zapatoActivo);
+    mockPrismaService.modelos_zapatos.update.mockResolvedValue(zapatoInactivado);
+
+    // 2. ACT
+    const resultado = await service.remove(idZapato);
+
+    // 3. ASSERT
+    expect(resultado.activo).toBe(false);
+    expect(mockPrismaService.modelos_zapatos.update).toHaveBeenCalledWith({
+      where: { id_modelo: idZapato },
+      data: { activo: false },
+    });
+  });
+
+  it('debería lanzar NotFoundException al intentar borrar un zapato que no existe o ya está inactivo', async () => {
+    // 1. ARRANGE
+    const idInexistente = 999;
+    mockPrismaService.modelos_zapatos.findFirst.mockResolvedValue(null);
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.remove(idInexistente)).rejects.toThrow(NotFoundException);
+    expect(mockPrismaService.modelos_zapatos.update).not.toHaveBeenCalled();
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 12 — update() errores y casos borde
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar NotFoundException al intentar actualizar un zapato que no existe físicamente', async () => {
+    // 1. ARRANGE
+    const idInexistente = 999;
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(null);
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.update(idInexistente, { nombre_modelo: 'Fantasma' })).rejects.toThrow(NotFoundException);
+    expect(mockPrismaService.modelos_zapatos.update).not.toHaveBeenCalled();
+  });
+
+  it('debería lanzar ConflictException en update() si el nuevo nombre colisiona para la misma marca (P2002)', async () => {
+    // 1. ARRANGE
+    const idZapato = 3;
+    const zapatoExistente = { id_modelo: idZapato, nombre_modelo: 'Classic', id_marca: 1 };
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(zapatoExistente);
+
+    const errorP2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: '7.0.0',
+    });
+    mockPrismaService.modelos_zapatos.update.mockRejectedValue(errorP2002);
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.update(idZapato, { nombre_modelo: 'Air Max 90' })).rejects.toThrow(ConflictException);
+    await expect(service.update(idZapato, { nombre_modelo: 'Air Max 90' })).rejects.toThrow(
+      'Ya existe un modelo llamado "Air Max 90" para esa marca',
+    );
+  });
+
+  it('debería relanzar cualquier error inesperado en update() que no sea P2002', async () => {
+    // 1. ARRANGE
+    const idZapato = 4;
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue({ id_modelo: idZapato });
+    mockPrismaService.modelos_zapatos.update.mockRejectedValue(new Error('Connection lost'));
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.update(idZapato, { precio_lista: 50000 })).rejects.toThrow('Connection lost');
+  });
+
+  it('debería relanzar cualquier error inesperado en create() que no sea P2002', async () => {
+    // 1. ARRANGE
+    mockPrismaService.modelos_zapatos.create.mockRejectedValue(new Error('DB unreachable'));
+
+    // 2. ACT & 3. ASSERT
+    await expect(
+      service.create({
+        nombre_modelo: 'Test',
+        id_marca: 1,
+        id_categoria: 1,
+        precio_lista: 1000,
+      }),
+    ).rejects.toThrow('DB unreachable');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 13 — findAll() con filtros de búsqueda combinados (search, precios, IDs)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería aplicar filtros de búsqueda por término search, IDs exactos y rango de precios', async () => {
+    // 1. ARRANGE
+    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue([]);
+    mockPrismaService.modelos_zapatos.count.mockResolvedValue(0);
+
+    // 2. ACT
+    await service.findAll({
+      search: 'Running',
+      id_marca: 5,
+      id_categoria: 8,
+      precioMin: 30000,
+      precioMax: 80000,
+      page: 2,
+      limit: 10,
+    });
+
+    // 3. ASSERT
+    expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
+      skip: 10,
+      take: 10,
+      where: {
+        marca_activa: true,
+        categoria_activa: true,
+        precio_lista: { gte: 30000, lte: 80000 },
+        id_marca: 5,
+        id_categoria: 8,
+        nombre_modelo: { contains: 'Running' },
+      },
+      include: {
+        marcas: { select: { nombre_marca: true } },
+        categorias: { select: { nombre_categoria: true } },
+      },
+    });
+  });
+
+  it('debería aplicar filtros por nombre de marca y categoría cuando no se proporcionan sus IDs', async () => {
+    // 1. ARRANGE
+    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue([]);
+    mockPrismaService.modelos_zapatos.count.mockResolvedValue(0);
+
+    // 2. ACT
+    await service.findAll({
+      marca: 'Nike',
+      categoria: 'Urbana',
+    });
+
+    // 3. ASSERT
+    expect(mockPrismaService.modelos_zapatos.findMany).toHaveBeenCalledWith({
+      skip: 0,
+      take: 20,
+      where: {
+        marca_activa: true,
+        categoria_activa: true,
+        precio_lista: {},
+        marcas: { nombre_marca: { contains: 'Nike' } },
+        categorias: { nombre_categoria: { contains: 'Urbana' } },
+      },
+      include: {
+        marcas: { select: { nombre_marca: true } },
+        categorias: { select: { nombre_categoria: true } },
+      },
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 14 — ajustarPrecios() con descuento y filtros combinados
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería aplicar un descuento porcentual (-15%) con filtros de categoría y precio', async () => {
+    // 1. ARRANGE
+    const dto: AjustarPreciosDto = {
+      porcentaje: -15,
+      categoria: 'Running',
+      id_marca: 2,
+      id_categoria: 3,
+      precioMin: 20000,
+      precioMax: 50000,
+    };
+
+    const zapatos = [
+      { id_modelo: 10, precio_lista: 40000, activo: true },
+    ];
+    mockPrismaService.modelos_zapatos.findMany.mockResolvedValue(zapatos);
+    mockPrismaService.modelos_zapatos.update.mockResolvedValue({});
+
+    // 2. ACT
+    const resultado = await service.ajustarPrecios(dto);
+
+    // 3. ASSERT: 40000 * 0.85 = 34000
+    expect(resultado).toEqual({
+      message: 'Precios ajustados con éxito (-15%)',
+      zapatosModificados: 1,
+    });
+    expect(mockPrismaService.modelos_zapatos.update).toHaveBeenCalledWith({
+      where: { id_modelo: 10 },
+      data: { precio_lista: 34000 },
+    });
+  });
 });

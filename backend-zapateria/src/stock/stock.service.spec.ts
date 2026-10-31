@@ -356,5 +356,56 @@ describe('StockService (Unit Tests)', () => {
       where: { id_modelo: idModelo },
     });
   });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 12: create() con error no controlado de base de datos
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería relanzar cualquier error inesperado en create() que no sea P2002 ni P2003', async () => {
+    // 1. ARRANGE
+    const createDto: CreateStockDto = { id_modelo: 1, talle: 41 };
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue({ id_modelo: 1, activo: true });
+    mockPrismaService.inventario_talles.create.mockRejectedValue(new Error('Connection failure'));
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.create(createDto)).rejects.toThrow('Connection failure');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 13: remove() cuando el registro de inventario no existe
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería lanzar NotFoundException al intentar eliminar un talle inexistente', async () => {
+    // 1. ARRANGE
+    const idInexistente = 999;
+    mockPrismaService.inventario_talles.findUnique.mockResolvedValue(null);
+
+    // 2. ACT & 3. ASSERT
+    await expect(service.remove(idInexistente)).rejects.toThrow(NotFoundException);
+    expect(mockPrismaService.movimientos_stock.count).not.toHaveBeenCalled();
+    expect(mockPrismaService.inventario_talles.delete).not.toHaveBeenCalled();
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // CASO 14: findAll() con paginación específica
+  // ───────────────────────────────────────────────────────────────────────────
+  it('debería soportar paginación personalizada con cálculo correcto de saltos y páginas', async () => {
+    // 1. ARRANGE
+    mockPrismaService.inventario_talles.count.mockResolvedValue(35);
+    mockPrismaService.inventario_talles.findMany.mockResolvedValue([
+      { id_inventario: 11, id_modelo: 1, talle: 42, stock_actual: 3 },
+    ]);
+
+    // 2. ACT
+    const resultado = await service.findAll({ page: 2, limit: 10 });
+
+    // 3. ASSERT: skip = 10, take = 10, lastPage = 4
+    expect(resultado.meta.page).toBe(2);
+    expect(resultado.meta.total).toBe(35);
+    expect(resultado.meta.lastPage).toBe(4);
+    expect(mockPrismaService.inventario_talles.findMany).toHaveBeenCalledWith({
+      skip: 10,
+      take: 10,
+      include: expect.any(Object),
+    });
+  });
 });
 

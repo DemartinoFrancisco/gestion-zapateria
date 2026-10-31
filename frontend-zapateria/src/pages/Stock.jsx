@@ -963,7 +963,7 @@ export default function Stock() {
                       {stockNum <= 0 ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800 border border-red-200">
                           <span className="w-1.5 h-1.5 rounded-full bg-red-600"></span>
-                          0 unidades (Sin Stock)
+                          0 unidades (Sin stock)
                         </span>
                       ) : stockNum <= 3 ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">

@@ -52,7 +52,7 @@ export default function SearchableAutocompleteInput({
         const params = {
           limit: 100,
           ...(queryParams || {}),
-          ...(term ? { search: term } : {}),
+          ...(term && endpoint.includes('/zapatos') ? { search: term } : {}),
         };
 
         const res = await api.get(endpoint, {
