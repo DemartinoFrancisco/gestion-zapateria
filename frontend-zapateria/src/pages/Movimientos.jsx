@@ -1,19 +1,15 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import api from '../api/axiosConfig';
 import SearchableAutocompleteInput from '../components/SearchableAutocompleteInput';
 import Pagination from '../components/Pagination';
 import TotalIndicator from '../components/TotalIndicator';
+import Toast from '../components/Toast';
+import { useToast } from '../hooks/useToast';
+import { formatTalle } from '../utils/formatters';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Formateadores auxiliares
 // ─────────────────────────────────────────────────────────────────────────────
-function formatTalle(valor) {
-  if (valor === null || valor === undefined || valor === '') return '—';
-  const num = Number(valor);
-  if (isNaN(num)) return String(valor);
-  return num % 1 === 0 ? num.toString() : num.toFixed(1);
-}
-
 function formatFechaHora(fechaStr) {
   if (!fechaStr) return '—';
   try {
@@ -30,74 +26,70 @@ function formatFechaHora(fechaStr) {
   }
 }
 
+const INITIAL_FILTERS = {
+  id_marca: '',
+  marcaText: '',
+  id_categoria: '',
+  categoriaText: '',
+  id_modelo: '',
+  modeloText: '',
+  id_inventario: '',
+  fechaDesde: '',
+  fechaHasta: '',
+  tipo: '',
+};
+
+const INITIAL_MODAL_FORM = {
+  id_marca: '',
+  marcaText: '',
+  id_categoria: '',
+  categoriaText: '',
+  id_modelo: '',
+  modeloText: '',
+  id_inventario: '',
+  tipo: 'INGRESO',
+  cantidad: 1,
+  observacion: '',
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Pantalla Principal: Movimientos (Historial Inmutable de Auditoría)
 // ─────────────────────────────────────────────────────────────────────────────
 export default function Movimientos() {
-  // Catálogos auxiliares
-  const [marcasList, setMarcasList] = useState([]);
-  const [categoriasList, setCategoriasList] = useState([]);
-  const [zapatosList, setZapatosList] = useState([]);
-
   // Talles disponibles para el modelo seleccionado en el filtro de búsqueda
   const [filterTalles, setFilterTalles] = useState([]);
   const [loadingFilterTalles, setLoadingFilterTalles] = useState(false);
 
-  // Estado del listado de movimientos
+  // Estado del listado paginado de movimientos desde el servidor
   const [movimientosList, setMovimientosList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
+  const [filterError, setFilterError] = useState('');
   const [totalGlobal, setTotalGlobal] = useState(null);
+  const [totalItems, setTotalItems] = useState(0);
 
   // Paginación
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [serverLastPage, setServerLastPage] = useState(null);
-  const [serverTotalItems, setServerTotalItems] = useState(null);
+  const [totalPages, setTotalPages] = useState(1);
 
-  // Toast flotante de notificaciones
-  const [toast, setToast] = useState(null);
+  const { toast, showToast, closeToast } = useToast();
 
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => {
-      setToast(null);
-    }, 4500);
-  };
+  // Protección frente a respuestas fuera de orden (race condition)
+  const requestSeqRef = useRef(0);
+  const modalTallesSeqRef = useRef(0);
+  const modalMouseDownInsideRef = useRef(false);
 
-  // ───────────────────────────────────────────────────────────────────────────
   // Estados de Filtros de Búsqueda
-  // Guarda tanto el ID numérico como el texto de búsqueda
-  // ───────────────────────────────────────────────────────────────────────────
-  const [formFilters, setFormFilters] = useState({
-    id_marca: '',
-    marcaText: '',
-    id_categoria: '',
-    categoriaText: '',
-    id_modelo: '',
-    modeloText: '',
-    id_inventario: '', // Talle específico del modelo
-    fechaDesde: '',
-    fechaHasta: '',
-    tipo: '', // '' | 'INGRESO' | 'SALIDA'
-  });
-
-  const [appliedFilters, setAppliedFilters] = useState({
-    id_marca: '',
-    marcaText: '',
-    id_categoria: '',
-    categoriaText: '',
-    id_modelo: '',
-    modeloText: '',
-    id_inventario: '',
-    fechaDesde: '',
-    fechaHasta: '',
-    tipo: '',
-  });
+  const [formFilters, setFormFilters] = useState(INITIAL_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState(INITIAL_FILTERS);
 
   // Condición de desbloqueo del Embudo (Paso 1: Requiere Marca, Categoría o ambas)
   const isFunnelUnlocked = Boolean(
-    formFilters.id_marca || formFilters.marcaText || formFilters.id_categoria || formFilters.categoriaText
+    formFilters.id_marca ||
+      formFilters.marcaText ||
+      formFilters.id_categoria ||
+      formFilters.categoriaText,
   );
 
   // Parámetros dinámicos para acotar sugerencias del modelo en Paso 2
@@ -114,37 +106,31 @@ export default function Movimientos() {
       params.categoria = formFilters.categoriaText;
     }
     return params;
-  }, [formFilters.id_marca, formFilters.marcaText, formFilters.id_categoria, formFilters.categoriaText]);
+  }, [
+    formFilters.id_marca,
+    formFilters.marcaText,
+    formFilters.id_categoria,
+    formFilters.categoriaText,
+  ]);
 
   // ───────────────────────────────────────────────────────────────────────────
   // Estado del Modal "Registrar Movimiento"
-  // Implementa Embudo Flexible: Marca y/o Categoría (Paso 1) -> Modelo (Paso 2)
   // ───────────────────────────────────────────────────────────────────────────
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [modalForm, setModalForm] = useState({
-    id_marca: '',
-    marcaText: '',
-    id_categoria: '',
-    categoriaText: '',
-    id_modelo: '',
-    modeloText: '',
-    id_inventario: '',
-    tipo: 'INGRESO',
-    cantidad: 1,
-    observacion: '',
-  });
+  const [modalForm, setModalForm] = useState(INITIAL_MODAL_FORM);
   const [modalTalles, setModalTalles] = useState([]);
   const [loadingModalTalles, setLoadingModalTalles] = useState(false);
   const [modalSubmitting, setModalSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
   const [modalErrors, setModalErrors] = useState({});
 
-  // Condición de desbloqueo del Embudo en el Modal (Paso 1: Requiere Marca, Categoría o ambas)
   const isModalFunnelUnlocked = Boolean(
-    modalForm.id_marca || modalForm.marcaText || modalForm.id_categoria || modalForm.categoriaText
+    modalForm.id_marca ||
+      modalForm.marcaText ||
+      modalForm.id_categoria ||
+      modalForm.categoriaText,
   );
 
-  // Parámetros acotados para buscar modelos en el modal según Marca y/o Categoría (solo activos)
   const modalModelParams = useMemo(() => {
     const params = { activo: true };
     if (modalForm.id_marca) {
@@ -158,97 +144,93 @@ export default function Movimientos() {
       params.categoria = modalForm.categoriaText;
     }
     return params;
-  }, [modalForm.id_marca, modalForm.marcaText, modalForm.id_categoria, modalForm.categoriaText]);
+  }, [
+    modalForm.id_marca,
+    modalForm.marcaText,
+    modalForm.id_categoria,
+    modalForm.categoriaText,
+  ]);
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Consulta de Movimientos al Backend (Axios)
-  // Lógica de Petición por Endpoints según filtros:
-  // 1. Talle específico (id_inventario) -> GET /movimientos/inventario/{id_inventario}
-  // 2. Modelo (id_modelo o match)       -> GET /movimientos/modelo/{id_modelo}
-  // 3. Categoría (id_categoria o match) -> GET /movimientos/categoria/{id_categoria}
-  // 4. Marca (id_marca o match)         -> GET /movimientos/marca/{id_marca}
-  // 5. General                          -> GET /movimientos (con params de paginación/fechas/tipo)
+  // Consulta Unificada de Movimientos en Servidor (GET /movimientos paginado)
   // ───────────────────────────────────────────────────────────────────────────
   const fetchMovimientos = useCallback(
-    async (filtersToUse = appliedFilters, pageToFetch = 1, _limitToUse = pageSize) => {
+    async (filtersToUse = appliedFilters, pageToFetch = 1, limitToUse = pageSize) => {
+      const activeFilters = filtersToUse || INITIAL_FILTERS;
+      const activePage = Number(pageToFetch || 1);
+      const activeLimit = Number(limitToUse || pageSize || 10);
+      const seq = ++requestSeqRef.current;
+
       try {
         setLoading(true);
         setFetchError(null);
 
-        let response;
-        let isServerPaginated = false;
+        const params = {
+          page: activePage,
+          limit: activeLimit,
+        };
 
-        // Resolver posible ID a partir de texto incompleto si el usuario no hizo clic en la opción
-        let targetMarcaId = filtersToUse?.id_marca ? Number(filtersToUse.id_marca) : undefined;
-        if (!targetMarcaId && filtersToUse?.marcaText && filtersToUse.marcaText.trim() !== '') {
-          const term = filtersToUse.marcaText.trim().toLowerCase();
-          const match =
-            marcasList.find((m) => m.nombre_marca.toLowerCase() === term) ||
-            marcasList.find((m) => m.nombre_marca.toLowerCase().includes(term));
-          if (match) targetMarcaId = match.id_marca;
+        if (activeFilters.id_inventario) {
+          params.id_inventario = Number(activeFilters.id_inventario);
         }
 
-        let targetCategoriaId = filtersToUse?.id_categoria ? Number(filtersToUse.id_categoria) : undefined;
-        if (!targetCategoriaId && filtersToUse?.categoriaText && filtersToUse.categoriaText.trim() !== '') {
-          const term = filtersToUse.categoriaText.trim().toLowerCase();
-          const match =
-            categoriasList.find((c) => c.nombre_categoria.toLowerCase() === term) ||
-            categoriasList.find((c) => c.nombre_categoria.toLowerCase().includes(term));
-          if (match) targetCategoriaId = match.id_categoria;
+        if (activeFilters.id_modelo) {
+          params.id_modelo = Number(activeFilters.id_modelo);
+        } else if (activeFilters.modeloText && activeFilters.modeloText.trim() !== '') {
+          params.search = activeFilters.modeloText.trim();
         }
 
-        let targetModeloId = filtersToUse?.id_modelo ? Number(filtersToUse.id_modelo) : undefined;
-        if (!targetModeloId && filtersToUse?.modeloText && filtersToUse.modeloText.trim() !== '') {
-          const term = filtersToUse.modeloText.trim().toLowerCase();
-          const match =
-            zapatosList.find((z) => z.nombre_modelo.toLowerCase() === term) ||
-            zapatosList.find((z) => z.nombre_modelo.toLowerCase().includes(term));
-          if (match) targetModeloId = match.id_modelo;
+        if (activeFilters.id_marca) {
+          params.id_marca = Number(activeFilters.id_marca);
+        } else if (activeFilters.marcaText && activeFilters.marcaText.trim() !== '') {
+          params.marca = activeFilters.marcaText.trim();
         }
 
-        if (filtersToUse?.id_inventario) {
-          // Endpoint: GET /movimientos/inventario/{id_inventario}
-          response = await api.get(`/movimientos/inventario/${filtersToUse.id_inventario}`);
-        } else if (targetModeloId) {
-          // Endpoint: GET /movimientos/modelo/{id_modelo}
-          response = await api.get(`/movimientos/modelo/${targetModeloId}`);
-        } else if (targetCategoriaId) {
-          // Endpoint: GET /movimientos/categoria/{id_categoria}
-          response = await api.get(`/movimientos/categoria/${targetCategoriaId}`);
-        } else if (targetMarcaId) {
-          // Endpoint: GET /movimientos/marca/{id_marca}
-          response = await api.get(`/movimientos/marca/${targetMarcaId}`);
-        } else {
-          // Endpoint: GET /movimientos (listado general con paginación y filtros nativos)
-          const activeLimit = _limitToUse || pageSize || 10;
-          const params = {
-            page: Number(pageToFetch || 1),
-            limit: Number(activeLimit),
-          };
-          if (filtersToUse?.fechaDesde) params.fechaDesde = filtersToUse.fechaDesde;
-          if (filtersToUse?.fechaHasta) params.fechaHasta = filtersToUse.fechaHasta;
-          if (filtersToUse?.tipo) params.tipo = filtersToUse.tipo;
-
-          response = await api.get('/movimientos', { params });
-
-          if (response.data?.meta?.lastPage) {
-            isServerPaginated = true;
-            setServerLastPage(response.data.meta.lastPage);
-            setServerTotalItems(response.data.meta.total);
-          }
+        if (activeFilters.id_categoria) {
+          params.id_categoria = Number(activeFilters.id_categoria);
+        } else if (activeFilters.categoriaText && activeFilters.categoriaText.trim() !== '') {
+          params.categoria = activeFilters.categoriaText.trim();
         }
 
-        const rawData = Array.isArray(response.data)
-          ? response.data
-          : response.data?.data || [];
+        if (activeFilters.fechaDesde) {
+          params.fechaDesde = activeFilters.fechaDesde;
+        }
+        if (activeFilters.fechaHasta) {
+          params.fechaHasta = activeFilters.fechaHasta;
+        }
+        if (activeFilters.tipo) {
+          params.tipo = activeFilters.tipo;
+        }
+
+        const response = await api.get('/movimientos', { params });
+        if (seq !== requestSeqRef.current) return;
+
+        const rawData = Array.isArray(response.data) ? response.data : response.data?.data || [];
+        const total = response.data?.meta?.total ?? rawData.length;
+        const lastPage = response.data?.meta?.lastPage || Math.max(1, Math.ceil(total / activeLimit));
 
         setMovimientosList(rawData);
-        setCurrentPage(pageToFetch);
+        setTotalItems(total);
+        setTotalPages(lastPage);
+        setCurrentPage(activePage);
 
-        if (!isServerPaginated) {
-          setServerLastPage(null);
+        const hasQueryFilters = Boolean(
+          params.id_inventario ||
+            params.id_modelo ||
+            params.search ||
+            params.id_marca ||
+            params.marca ||
+            params.id_categoria ||
+            params.categoria ||
+            params.fechaDesde ||
+            params.fechaHasta ||
+            params.tipo,
+        );
+        if (!hasQueryFilters) {
+          setTotalGlobal(total);
         }
       } catch (err) {
+        if (seq !== requestSeqRef.current) return;
         console.error('Error al consultar movimientos:', err);
         const msg =
           err.response?.data?.message ||
@@ -256,95 +238,37 @@ export default function Movimientos() {
         setFetchError(Array.isArray(msg) ? msg.join(', ') : msg);
         setMovimientosList([]);
       } finally {
-        setLoading(false);
-      }
-    },
-    [appliedFilters, pageSize, marcasList, categoriasList, zapatosList]
-  );
-
-  // Carga inicial: catálogos auxiliares y primer página de movimientos
-  useEffect(() => {
-    let isCancelled = false;
-
-    async function loadInitial() {
-      try {
-        setLoading(true);
-        setFetchError(null);
-
-        const [resMarcas, resCategorias, resZapatos, resMovimientos] = await Promise.all([
-          api.get('/marcas?limit=100'),
-          api.get('/categorias?limit=100'),
-          api.get('/zapatos?limit=100'),
-          api.get('/movimientos', { params: { page: 1, limit: 10 } }),
-        ]);
-
-        if (!isCancelled) {
-          const marcas = Array.isArray(resMarcas.data)
-            ? resMarcas.data
-            : resMarcas.data?.data || [];
-          const categorias = Array.isArray(resCategorias.data)
-            ? resCategorias.data
-            : resCategorias.data?.data || [];
-          const zapatos = Array.isArray(resZapatos.data)
-            ? resZapatos.data
-            : resZapatos.data?.data || [];
-
-          setMarcasList(marcas);
-          setCategoriasList(categorias);
-          setZapatosList(zapatos);
-
-          const movData = Array.isArray(resMovimientos.data)
-            ? resMovimientos.data
-            : resMovimientos.data?.data || [];
-          const totalMov = resMovimientos.data?.meta?.total ?? movData.length;
-          setMovimientosList(movData);
-          setTotalGlobal((prev) => (prev === null ? totalMov : prev));
-          setServerTotalItems(totalMov);
-          if (resMovimientos.data?.meta?.lastPage) {
-            setServerLastPage(resMovimientos.data.meta.lastPage);
-          }
-          setCurrentPage(1);
-        }
-      } catch (err) {
-        if (!isCancelled) {
-          console.error('Error al cargar datos iniciales de movimientos:', err);
-          setFetchError('No se pudo conectar con el servidor para obtener los movimientos.');
-        }
-      } finally {
-        if (!isCancelled) {
+        if (seq === requestSeqRef.current) {
           setLoading(false);
         }
       }
-    }
+    },
+    [appliedFilters, pageSize],
+  );
 
-    loadInitial();
-
+  // Carga inicial única: primera página de movimientos
+  useEffect(() => {
+    fetchMovimientos(INITIAL_FILTERS, 1, 10);
     return () => {
-      isCancelled = true;
+      requestSeqRef.current += 1;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // Cuando se selecciona o resuelve un modelo, cargamos sus talles para el filtro
-  // ───────────────────────────────────────────────────────────────────────────
+  // Cuando se selecciona un modelo en el filtro, cargamos sus talles; si se limpia, vaciamos talles
   useEffect(() => {
     let isCancelled = false;
 
-    const modeloIdToLoad =
-      formFilters.id_modelo ||
-      (formFilters.modeloText &&
-        zapatosList.find(
-          (z) => z.nombre_modelo.toLowerCase() === formFilters.modeloText.trim().toLowerCase()
-        )?.id_modelo);
-
-    if (!modeloIdToLoad) {
-      return;
+    if (!formFilters.id_modelo) {
+      setFilterTalles([]);
+      setLoadingFilterTalles(false);
+      return undefined;
     }
 
     async function loadTallesForFilter() {
       try {
         setLoadingFilterTalles(true);
-        const res = await api.get(`/stock/modelo/${modeloIdToLoad}`);
+        const res = await api.get(`/stock/modelo/${formFilters.id_modelo}`);
         if (!isCancelled) {
           const talles = Array.isArray(res.data) ? res.data : res.data?.data || [];
           setFilterTalles(talles);
@@ -364,100 +288,25 @@ export default function Movimientos() {
     return () => {
       isCancelled = true;
     };
-  }, [formFilters.id_modelo, formFilters.modeloText, zapatosList]);
+  }, [formFilters.id_modelo]);
 
-  // ───────────────────────────────────────────────────────────────────────────
-  // Filtrado complementario en memoria para texto parcial, fechas y tipo
-  // Esto garantiza que escribir letras incompletas (ej: "nik", "dep", "air")
-  // devuelva en tiempo real exactamente los movimientos coincidentes.
-  // ───────────────────────────────────────────────────────────────────────────
-  const filteredMovimientos = useMemo(() => {
-    return movimientosList.filter((item) => {
-      // 1. Filtro por tipo (INGRESO / SALIDA)
-      if (appliedFilters.tipo && item.tipo !== appliedFilters.tipo) {
-        return false;
-      }
-
-      // 2. Filtro por fechaDesde
-      if (appliedFilters.fechaDesde) {
-        const itemTime = new Date(item.fecha_hora).getTime();
-        const desdeTime = new Date(appliedFilters.fechaDesde).getTime();
-        if (itemTime < desdeTime) return false;
-      }
-
-      // 3. Filtro por fechaHasta (se compara hasta el final del día)
-      if (appliedFilters.fechaHasta) {
-        const itemTime = new Date(item.fecha_hora).getTime();
-        const hastaDate = new Date(appliedFilters.fechaHasta);
-        hastaDate.setHours(23, 59, 59, 999);
-        if (itemTime > hastaDate.getTime()) return false;
-      }
-
-      const modeloZapato = item.inventario_talles?.modelos_zapatos;
-
-      // 4. Filtro por texto o coincidencia de Marca
-      if (appliedFilters.marcaText && appliedFilters.marcaText.trim() !== '') {
-        const term = appliedFilters.marcaText.trim().toLowerCase();
-        const marcaNombre = modeloZapato?.marcas?.nombre_marca?.toLowerCase() || '';
-        if (!marcaNombre.includes(term)) return false;
-      }
-
-      // 5. Filtro por texto o coincidencia de Categoría
-      if (appliedFilters.categoriaText && appliedFilters.categoriaText.trim() !== '') {
-        const term = appliedFilters.categoriaText.trim().toLowerCase();
-        const catNombre = modeloZapato?.categorias?.nombre_categoria?.toLowerCase() || '';
-        if (!catNombre.includes(term)) return false;
-      }
-
-      // 6. Filtro por texto o coincidencia de Modelo
-      if (appliedFilters.modeloText && appliedFilters.modeloText.trim() !== '') {
-        const term = appliedFilters.modeloText.trim().toLowerCase();
-        const modNombre = modeloZapato?.nombre_modelo?.toLowerCase() || '';
-        const modId = String(item.inventario_talles?.id_modelo || '');
-        if (!modNombre.includes(term) && !modId.includes(term)) return false;
-      }
-
-      return true;
-    });
-  }, [movimientosList, appliedFilters]);
-
-  // ───────────────────────────────────────────────────────────────────────────
-  // Cálculo de Paginación (Soporta meta del servidor o paginación local)
-  // ───────────────────────────────────────────────────────────────────────────
   const hasMovimientosFilters = Boolean(
     appliedFilters.id_marca ||
-    appliedFilters.marcaText?.trim() ||
-    appliedFilters.id_categoria ||
-    appliedFilters.categoriaText?.trim() ||
-    appliedFilters.id_modelo ||
-    appliedFilters.modeloText?.trim() ||
-    appliedFilters.id_inventario ||
-    appliedFilters.fechaDesde ||
-    appliedFilters.fechaHasta ||
-    appliedFilters.tipo
+      appliedFilters.marcaText?.trim() ||
+      appliedFilters.id_categoria ||
+      appliedFilters.categoriaText?.trim() ||
+      appliedFilters.id_modelo ||
+      appliedFilters.modeloText?.trim() ||
+      appliedFilters.id_inventario ||
+      appliedFilters.fechaDesde ||
+      appliedFilters.fechaHasta ||
+      appliedFilters.tipo,
   );
 
-  const totalItems = serverLastPage && !hasMovimientosFilters && serverTotalItems !== null
-    ? serverTotalItems
-    : (serverTotalItems !== null && (appliedFilters.fechaDesde || appliedFilters.fechaHasta || appliedFilters.tipo) && !appliedFilters.marcaText && !appliedFilters.categoriaText && !appliedFilters.modeloText
-      ? serverTotalItems
-      : filteredMovimientos.length);
-  const effectiveTotalPages = serverLastPage || Math.max(1, Math.ceil(totalItems / pageSize));
-
-  const paginatedItems = useMemo(() => {
-    if (serverLastPage) {
-      return filteredMovimientos;
-    }
-    const start = (currentPage - 1) * pageSize;
-    return filteredMovimientos.slice(start, start + pageSize);
-  }, [filteredMovimientos, currentPage, pageSize, serverLastPage]);
-
   const handlePageChange = (newPage) => {
-    if (newPage < 1 || newPage > effectiveTotalPages) return;
+    if (newPage < 1 || newPage > totalPages) return;
     setCurrentPage(newPage);
-    if (serverLastPage) {
-      fetchMovimientos(appliedFilters, newPage, pageSize);
-    }
+    fetchMovimientos(appliedFilters, newPage, pageSize);
   };
 
   const handlePageSizeChange = (newLimitOrEvent) => {
@@ -470,65 +319,72 @@ export default function Movimientos() {
     fetchMovimientos(appliedFilters, 1, newLimit);
   };
 
-  // ───────────────────────────────────────────────────────────────────────────
   // Manejadores de los Filtros de la Barra de Búsqueda
-  // ───────────────────────────────────────────────────────────────────────────
   const handleConsultar = (e) => {
     if (e) e.preventDefault();
+    setFilterError('');
+
+    if (
+      formFilters.fechaDesde &&
+      formFilters.fechaHasta &&
+      formFilters.fechaDesde > formFilters.fechaHasta
+    ) {
+      setFilterError('La fecha "desde" no puede ser posterior a la fecha "hasta".');
+      return;
+    }
+
     setAppliedFilters({ ...formFilters });
     fetchMovimientos(formFilters, 1, pageSize);
   };
 
   const handleLimpiarFiltros = () => {
-    const clean = {
-      id_marca: '',
-      marcaText: '',
-      id_categoria: '',
-      categoriaText: '',
-      id_modelo: '',
-      modeloText: '',
-      id_inventario: '',
-      fechaDesde: '',
-      fechaHasta: '',
-      tipo: '',
-    };
+    setFilterError('');
     setFilterTalles([]);
-    setFormFilters(clean);
-    setAppliedFilters(clean);
-    fetchMovimientos(clean, 1, pageSize);
+    setFormFilters(INITIAL_FILTERS);
+    setAppliedFilters(INITIAL_FILTERS);
+    fetchMovimientos(INITIAL_FILTERS, 1, pageSize);
   };
 
   // ───────────────────────────────────────────────────────────────────────────
   // Lógica del Modal: Registrar Movimiento
   // ───────────────────────────────────────────────────────────────────────────
   const handleOpenModal = () => {
-    setModalForm({
-      id_marca: '',
-      marcaText: '',
-      id_categoria: '',
-      categoriaText: '',
-      id_modelo: '',
-      modeloText: '',
-      id_inventario: '',
-      tipo: 'INGRESO',
-      cantidad: 1,
-      observacion: '',
-    });
+    setModalForm(INITIAL_MODAL_FORM);
     setModalTalles([]);
     setModalError('');
     setModalErrors({});
     setIsModalOpen(true);
   };
 
-  const handleCloseModal = () => {
+  const handleCloseModal = useCallback(() => {
     if (!modalSubmitting) {
       setIsModalOpen(false);
       setModalError('');
       setModalErrors({});
     }
-  };
+  }, [modalSubmitting]);
 
-  // Manejador del paso 1 en el modal: Selección de Marca
+  // Accesibilidad del modal: bloqueo de scroll y cierre con Escape
+  useEffect(() => {
+    if (!isModalOpen) return undefined;
+    modalMouseDownInsideRef.current = false;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !modalSubmitting) {
+        handleCloseModal();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isModalOpen, modalSubmitting, handleCloseModal]);
+
   const handleModalSelectMarca = (opt) => {
     const marcaId = opt?.id || '';
     const marcaNombre = opt?.name || '';
@@ -536,7 +392,6 @@ export default function Movimientos() {
       ...prev,
       id_marca: marcaId,
       marcaText: marcaNombre,
-      // Al cambiar la marca, se limpia el modelo dependiente y sus talles
       id_modelo: '',
       modeloText: '',
       id_inventario: '',
@@ -556,7 +411,6 @@ export default function Movimientos() {
     }
   };
 
-  // Manejador del paso 1 en el modal: Selección de Categoría
   const handleModalSelectCategoria = (opt) => {
     const catId = opt?.id || '';
     const catNombre = opt?.name || '';
@@ -564,7 +418,6 @@ export default function Movimientos() {
       ...prev,
       id_categoria: catId,
       categoriaText: catNombre,
-      // Al cambiar la categoría, se limpia el modelo dependiente y sus talles
       id_modelo: '',
       modeloText: '',
       id_inventario: '',
@@ -584,10 +437,10 @@ export default function Movimientos() {
     }
   };
 
-  // Manejador del paso 2 en el modal: Selección de Modelo (Dependiente de Marca y/o Categoría)
   const handleModalSelectModelo = async (opt) => {
     const modeloId = opt?.id || '';
     const modeloNombre = opt?.name || '';
+    const seq = ++modalTallesSeqRef.current;
 
     setModalForm((prev) => ({
       ...prev,
@@ -605,6 +458,8 @@ export default function Movimientos() {
     try {
       setLoadingModalTalles(true);
       const res = await api.get(`/stock/modelo/${modeloId}`);
+      if (seq !== modalTallesSeqRef.current) return;
+
       const talles = Array.isArray(res.data) ? res.data : res.data?.data || [];
       setModalTalles(talles);
 
@@ -617,21 +472,24 @@ export default function Movimientos() {
         }));
       }
     } catch (err) {
+      if (seq !== modalTallesSeqRef.current) return;
       console.error('Error al cargar talles para el modal:', err);
       setModalError('No se pudieron cargar los talles del modelo seleccionado.');
       setModalTalles([]);
     } finally {
-      setLoadingModalTalles(false);
+      if (seq === modalTallesSeqRef.current) {
+        setLoadingModalTalles(false);
+      }
     }
   };
 
-  // Talle seleccionado actualmente en el modal para calcular el stock disponible
   const selectedModalTalle = useMemo(() => {
     if (!modalForm.id_inventario) return null;
-    return modalTalles.find((t) => String(t.id_inventario) === String(modalForm.id_inventario)) || null;
+    return (
+      modalTalles.find((t) => String(t.id_inventario) === String(modalForm.id_inventario)) || null
+    );
   }, [modalTalles, modalForm.id_inventario]);
 
-  // Validación de stock al hacer salida
   const isSalidaExcedida = useMemo(() => {
     if (modalForm.tipo !== 'SALIDA' || !selectedModalTalle) return false;
     return Number(modalForm.cantidad) > Number(selectedModalTalle.stock_actual);
@@ -644,7 +502,6 @@ export default function Movimientos() {
     const newErrors = {};
     let missingRequired = false;
 
-    // Verificar Paso 1 y Paso 2: Modelo
     if (!isModalFunnelUnlocked || !modalForm.id_modelo) {
       missingRequired = true;
       if (modalForm.modeloText && modalForm.modeloText.trim() !== '') {
@@ -655,12 +512,10 @@ export default function Movimientos() {
       }
     }
 
-    // Verificar Paso 3: Talle
     if (!modalForm.id_inventario) {
       missingRequired = true;
     }
 
-    // Verificar Paso 4: Cantidad
     if (!modalForm.cantidad || String(modalForm.cantidad).trim() === '') {
       missingRequired = true;
     } else {
@@ -673,7 +528,11 @@ export default function Movimientos() {
         newErrors.cantidad = { type: 'validate', message: 'La cantidad debe ser mayor a 0.' };
       } else if (!Number.isInteger(cantNum)) {
         newErrors.cantidad = { type: 'validate', message: 'La cantidad debe ser un número entero.' };
-      } else if (modalForm.tipo === 'SALIDA' && selectedModalTalle && cantNum > selectedModalTalle.stock_actual) {
+      } else if (
+        modalForm.tipo === 'SALIDA' &&
+        selectedModalTalle &&
+        cantNum > selectedModalTalle.stock_actual
+      ) {
         newErrors.cantidad = {
           type: 'validate',
           message: `Supera el stock disponible (${selectedModalTalle.stock_actual} un.).`,
@@ -681,7 +540,6 @@ export default function Movimientos() {
       }
     }
 
-    // Verificar Paso 6: Observación
     if (modalForm.observacion && modalForm.observacion.length > 50) {
       newErrors.observacion = {
         type: 'validate',
@@ -711,7 +569,7 @@ export default function Movimientos() {
 
       showToast(
         `Movimiento de ${modalForm.tipo === 'INGRESO' ? 'ingreso (+)' : 'salida (-)'} registrado con éxito.`,
-        'success'
+        'success',
       );
       handleCloseModal();
       fetchMovimientos(appliedFilters, 1, pageSize);
@@ -728,33 +586,8 @@ export default function Movimientos() {
 
   return (
     <div className="p-8 bg-gray-50 min-h-screen">
-      {/* Toast Flotante de Notificaciones */}
-      {toast && (
-        <div
-          className={`fixed top-6 right-6 z-50 px-4 py-3 rounded-lg shadow-xl text-white text-sm font-medium flex items-center gap-3 transition-all ${
-            toast.type === 'error' ? 'bg-red-600' : 'bg-emerald-600'
-          }`}
-        >
-          {toast.type === 'error' ? (
-            <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          ) : (
-            <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-            </svg>
-          )}
-          <span>{toast.message}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="ml-2 hover:opacity-75 font-bold cursor-pointer text-base leading-none"
-            aria-label="Cerrar notificación"
-          >
-            &times;
-          </button>
-        </div>
-      )}
+      {/* Toast Flotante Compartido */}
+      <Toast toast={toast} onClose={closeToast} />
 
       {/* Cabecera Principal */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
@@ -777,23 +610,43 @@ export default function Movimientos() {
         </button>
       </div>
 
-      {/* ───────────────────────────────────────────────────────────────────── */}
       {/* 1. Barra de Búsqueda Avanzada */}
-      {/* ───────────────────────────────────────────────────────────────────── */}
       <div className="mb-6 bg-white p-5 rounded-xl border border-gray-200 shadow-xs">
         <div className="flex items-center justify-between pb-3 mb-4 border-b border-gray-100">
           <div className="flex items-center gap-2 text-sm font-semibold text-gray-700">
             <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"
+              />
             </svg>
             <span>Buscador</span>
           </div>
         </div>
 
         <form onSubmit={handleConsultar} className="space-y-4">
+          {filterError && (
+            <div
+              role="alert"
+              className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2"
+            >
+              <svg className="w-4 h-4 text-red-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
+              </svg>
+              <span>{filterError}</span>
+            </div>
+          )}
+
           {/* Fila 1: Filtro en Embudo (Paso 1: Marca y Categoría -> Paso 2: Modelo -> Paso 3: Talle) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. Filtro Previo: Marca (Paso 1) */}
+            {/* 1. Marca */}
             <SearchableAutocompleteInput
               size="sm"
               label="Marca"
@@ -803,11 +656,11 @@ export default function Movimientos() {
               idValue={formFilters.id_marca}
               textValue={formFilters.marcaText}
               onSelect={({ id, name }) => {
+                setFilterError('');
                 setFormFilters((prev) => ({
                   ...prev,
                   id_marca: id,
                   marcaText: name,
-                  // Al seleccionar o cambiar de marca, se limpia el modelo dependiente y sus talles
                   id_modelo: '',
                   modeloText: '',
                   id_inventario: '',
@@ -815,6 +668,7 @@ export default function Movimientos() {
                 setFilterTalles([]);
               }}
               onTextChange={(val) => {
+                setFilterError('');
                 setFormFilters((prev) => ({
                   ...prev,
                   marcaText: val,
@@ -827,7 +681,7 @@ export default function Movimientos() {
               optionalLabel="-- Todas las marcas --"
             />
 
-            {/* 2. Filtro Previo: Categoría (Paso 1) */}
+            {/* 2. Categoría */}
             <SearchableAutocompleteInput
               size="sm"
               label="Categoría"
@@ -837,11 +691,11 @@ export default function Movimientos() {
               idValue={formFilters.id_categoria}
               textValue={formFilters.categoriaText}
               onSelect={({ id, name }) => {
+                setFilterError('');
                 setFormFilters((prev) => ({
                   ...prev,
                   id_categoria: id,
                   categoriaText: name,
-                  // Al seleccionar o cambiar de categoría, se limpia el modelo dependiente y sus talles
                   id_modelo: '',
                   modeloText: '',
                   id_inventario: '',
@@ -849,6 +703,7 @@ export default function Movimientos() {
                 setFilterTalles([]);
               }}
               onTextChange={(val) => {
+                setFilterError('');
                 setFormFilters((prev) => ({
                   ...prev,
                   categoriaText: val,
@@ -861,7 +716,7 @@ export default function Movimientos() {
               optionalLabel="-- Todas las categorías --"
             />
 
-            {/* 3. Buscador de Modelo (Paso 2) */}
+            {/* 3. Modelo */}
             <SearchableAutocompleteInput
               size="sm"
               label="Modelo de zapato"
@@ -879,15 +734,17 @@ export default function Movimientos() {
                   : item.nombre_modelo
               }
               onSelect={({ id, name }) => {
+                setFilterError('');
                 setFormFilters((prev) => ({
                   ...prev,
                   id_modelo: id,
                   modeloText: name,
-                  id_inventario: '', // Reiniciar talle si cambia el modelo
+                  id_inventario: '',
                 }));
                 if (!id) setFilterTalles([]);
               }}
               onTextChange={(val) => {
+                setFilterError('');
                 setFormFilters((prev) => ({
                   ...prev,
                   modeloText: val,
@@ -904,12 +761,12 @@ export default function Movimientos() {
               optionalLabel="-- Todos los modelos filtrados --"
             />
 
-            {/* 4. Selector: Talle específico del modelo (Paso 3) */}
+            {/* Selector: Talle específico del modelo */}
             <div>
               <label htmlFor="filter-inventario" className="block text-xs font-semibold text-gray-700 mb-1">
-                4. Talle específico
+                Talle específico
               </label>
-              {!formFilters.id_modelo && !formFilters.modeloText ? (
+              {!formFilters.id_modelo ? (
                 <div className="relative">
                   <input
                     id="filter-inventario"
@@ -931,9 +788,10 @@ export default function Movimientos() {
                     id="filter-inventario"
                     name="id_inventario"
                     value={formFilters.id_inventario}
-                    onChange={(e) =>
-                      setFormFilters((prev) => ({ ...prev, id_inventario: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setFilterError('');
+                      setFormFilters((prev) => ({ ...prev, id_inventario: e.target.value }));
+                    }}
                     disabled={loadingFilterTalles}
                     className={`w-full pl-3 pr-10 py-2 border rounded-lg text-sm transition appearance-none focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 ${
                       loadingFilterTalles
@@ -962,7 +820,6 @@ export default function Movimientos() {
 
           {/* Fila 2: Filtros por Fechas y Tipo de Movimiento */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-gray-100">
-            {/* Fecha desde */}
             <div>
               <label htmlFor="filter-fecha-desde" className="block text-xs font-semibold text-gray-700 mb-1">
                 Fecha desde
@@ -972,14 +829,14 @@ export default function Movimientos() {
                 type="date"
                 name="fechaDesde"
                 value={formFilters.fechaDesde}
-                onChange={(e) =>
-                  setFormFilters((prev) => ({ ...prev, fechaDesde: e.target.value }))
-                }
+                onChange={(e) => {
+                  setFilterError('');
+                  setFormFilters((prev) => ({ ...prev, fechaDesde: e.target.value }));
+                }}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
               />
             </div>
 
-            {/* Fecha hasta */}
             <div>
               <label htmlFor="filter-fecha-hasta" className="block text-xs font-semibold text-gray-700 mb-1">
                 Fecha hasta
@@ -989,14 +846,14 @@ export default function Movimientos() {
                 type="date"
                 name="fechaHasta"
                 value={formFilters.fechaHasta}
-                onChange={(e) =>
-                  setFormFilters((prev) => ({ ...prev, fechaHasta: e.target.value }))
-                }
+                onChange={(e) => {
+                  setFilterError('');
+                  setFormFilters((prev) => ({ ...prev, fechaHasta: e.target.value }));
+                }}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
               />
             </div>
 
-            {/* Tipo de movimiento */}
             <div>
               <label htmlFor="filter-tipo" className="block text-xs font-semibold text-gray-700 mb-1">
                 Tipo de movimiento
@@ -1005,9 +862,10 @@ export default function Movimientos() {
                 id="filter-tipo"
                 name="tipo"
                 value={formFilters.tipo}
-                onChange={(e) =>
-                  setFormFilters((prev) => ({ ...prev, tipo: e.target.value }))
-                }
+                onChange={(e) => {
+                  setFilterError('');
+                  setFormFilters((prev) => ({ ...prev, tipo: e.target.value }));
+                }}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition"
               >
                 <option value="">Todos (Ingresos y Egresos)</option>
@@ -1020,15 +878,14 @@ export default function Movimientos() {
           {/* Fila 3 / Pie de Filtros: Total Inteligente y Botones de Acción */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-gray-100">
             <TotalIndicator
-              total={hasMovimientosFilters ? totalItems : (totalGlobal || movimientosList.length)}
-              totalGlobal={totalGlobal || movimientosList.length}
+              total={totalItems}
+              totalGlobal={totalGlobal ?? totalItems}
               hasFilters={hasMovimientosFilters}
               singular="movimiento"
               plural="movimientos"
               gender="m"
             />
 
-            {/* Botones: Buscar y Limpiar filtros */}
             <div className="flex items-center justify-end gap-2">
               <button
                 type="submit"
@@ -1036,7 +893,12 @@ export default function Movimientos() {
                 className="inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg shadow-xs hover:shadow transition cursor-pointer text-sm whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                  />
                 </svg>
                 <span>Buscar</span>
               </button>
@@ -1049,7 +911,12 @@ export default function Movimientos() {
                 title="Restablecer filtros"
               >
                 <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                  />
                 </svg>
                 <span>Limpiar filtros</span>
               </button>
@@ -1072,9 +939,7 @@ export default function Movimientos() {
         </div>
       )}
 
-      {/* ───────────────────────────────────────────────────────────────────── */}
       {/* 2. Tabla del Historial (Lectura e Inmutable) */}
-      {/* ───────────────────────────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl shadow-md border border-gray-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -1116,14 +981,18 @@ export default function Movimientos() {
                     </div>
                   </td>
                 </tr>
-              ) : paginatedItems.length === 0 ? (
+              ) : movimientosList.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="px-6 py-12 text-center text-gray-500 text-sm">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <svg className="w-10 h-10 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth="1.5"
+                          d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                        />
                       </svg>
-                      {/* Texto Exacto Requerido */}
                       <span className="font-medium text-gray-600">
                         No hay movimientos registrados con estos filtros.
                       </span>
@@ -1134,9 +1003,11 @@ export default function Movimientos() {
                   </td>
                 </tr>
               ) : (
-                paginatedItems.map((item) => {
+                movimientosList.map((item) => {
                   const modeloZapato = item.inventario_talles?.modelos_zapatos;
-                  const nombreModelo = modeloZapato?.nombre_modelo || `Modelo #${item.inventario_talles?.id_modelo || '—'}`;
+                  const nombreModelo =
+                    modeloZapato?.nombre_modelo ||
+                    `Modelo #${item.inventario_talles?.id_modelo || '—'}`;
                   const nombreMarca = modeloZapato?.marcas?.nombre_marca;
                   const nombreCategoria = modeloZapato?.categorias?.nombre_categoria;
                   const talleValor = item.inventario_talles?.talle;
@@ -1170,26 +1041,36 @@ export default function Movimientos() {
                         </span>
                       </td>
 
-                      {/* Tipo (INGRESO / SALIDA) */}
+                      {/* Tipo */}
                       <td className="px-6 py-4 whitespace-nowrap text-sm">
                         {esIngreso ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M7 11l5-5m0 0l5 5m-5-5v12" />
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth="2.5"
+                                d="M7 11l5-5m0 0l5 5m-5-5v12"
+                              />
                             </svg>
                             INGRESO
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200">
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17 13l-5 5m0 0l-5-5m5 5V6" />
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth="2.5"
+                                d="M17 13l-5 5m0 0l-5-5m5 5V6"
+                              />
                             </svg>
                             SALIDA
                           </span>
                         )}
                       </td>
 
-                      {/* Cantidad (+5 verde, -2 rojo) */}
+                      {/* Cantidad */}
                       <td className="px-6 py-4 whitespace-nowrap text-sm">
                         {esIngreso ? (
                           <span className="text-emerald-600 font-bold text-base font-mono">
@@ -1210,7 +1091,10 @@ export default function Movimientos() {
                       </td>
 
                       {/* Observación */}
-                      <td className="px-6 py-4 text-sm text-gray-600 max-w-[150px] truncate" title={item.observacion || ''}>
+                      <td
+                        className="px-6 py-4 text-sm text-gray-600 max-w-[150px] truncate"
+                        title={item.observacion || ''}
+                      >
                         {item.observacion ? (
                           <span className="text-gray-800 block truncate" title={item.observacion}>
                             {item.observacion}
@@ -1227,13 +1111,10 @@ export default function Movimientos() {
           </table>
         </div>
 
-        {/* ─────────────────────────────────────────────────────────────────── */}
         {/* 3. Paginación Unificada */}
-        {/* ─────────────────────────────────────────────────────────────────── */}
         <Pagination
           currentPage={currentPage}
-          totalPages={effectiveTotalPages}
-          totalItems={totalItems}
+          totalPages={totalPages}
           itemsPerPage={pageSize}
           onPageChange={handlePageChange}
           onLimitChange={handlePageSizeChange}
@@ -1241,21 +1122,30 @@ export default function Movimientos() {
         />
       </div>
 
-      {/* ───────────────────────────────────────────────────────────────────── */}
-      {/* 5. Modal: Registrar Nuevo Movimiento de Stock */}
-      {/* ───────────────────────────────────────────────────────────────────── */}
+      {/* Modal: Registrar Nuevo Movimiento de Stock */}
       {isModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs"
-          onClick={handleCloseModal}
+          onMouseDown={(e) => {
+            modalMouseDownInsideRef.current = e.target !== e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (!modalMouseDownInsideRef.current && e.target === e.currentTarget) {
+              handleCloseModal();
+            }
+            modalMouseDownInsideRef.current = false;
+          }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="movimiento-modal-title"
             className="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden transform transition-all border border-gray-100"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Cabecera del Modal */}
             <div className="px-5 py-3 bg-gray-900 text-white flex justify-between items-center shrink-0">
-              <h2 className="text-base font-semibold flex items-center gap-2">
+              <h2 id="movimiento-modal-title" className="text-base font-semibold flex items-center gap-2">
                 <svg className="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
                 </svg>
@@ -1273,17 +1163,29 @@ export default function Movimientos() {
             </div>
 
             {/* Formulario del Modal */}
-            <form onSubmit={handleSubmitMovimiento} noValidate className="p-5 space-y-3 overflow-y-auto flex-1 min-h-0">
+            <form
+              onSubmit={handleSubmitMovimiento}
+              noValidate
+              className="p-5 space-y-3 overflow-y-auto flex-1 min-h-0"
+            >
               {modalError && (
-                <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-start gap-2">
+                <div
+                  role="alert"
+                  className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg flex items-start gap-2"
+                >
                   <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                    />
                   </svg>
                   <span>{modalError}</span>
                 </div>
               )}
 
-              {/* Paso 1: Filtro previo por Marca y/o Categoría (desbloquea el Paso 2) */}
+              {/* Paso 1: Filtro previo por Marca y/o Categoría */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <SearchableAutocompleteInput
@@ -1348,11 +1250,7 @@ export default function Movimientos() {
                   }));
                   if (!val) setModalTalles([]);
                 }}
-                placeholder={
-                  modalForm.marcaText
-                    ? `Buscar modelo por nombre...`
-                    : 'Buscar modelo por nombre...'
-                }
+                placeholder="Buscar modelo por nombre..."
                 emptyMessage="No se encontraron modelos para"
                 optionalLabel="-- Seleccionar otro modelo --"
               />
@@ -1360,9 +1258,8 @@ export default function Movimientos() {
                 <p className="text-red-500 text-xs mt-1">{modalErrors.id_modelo.message}</p>
               )}
 
-              {/* Campos 3 y 4: Talle y Cantidad en 2 Columnas */}
+              {/* Campos 3 y 4: Talle y Cantidad */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Campo 3: Talle */}
                 <div>
                   <label htmlFor="modal-talle" className="block text-sm font-semibold text-gray-700 mb-1">
                     Talle <span className="text-red-500">*</span>
@@ -1430,7 +1327,8 @@ export default function Movimientos() {
                     </label>
                     {selectedModalTalle && (
                       <span className="text-xs text-gray-500">
-                        Stock: <strong className="text-gray-800">{selectedModalTalle.stock_actual}</strong>
+                        Stock:{' '}
+                        <strong className="text-gray-800">{selectedModalTalle.stock_actual}</strong>
                       </span>
                     )}
                   </div>
@@ -1444,7 +1342,9 @@ export default function Movimientos() {
                     value={modalForm.cantidad}
                     onChange={(e) => {
                       setModalForm((prev) => ({ ...prev, cantidad: e.target.value }));
-                      if (modalErrors.cantidad) setModalErrors((prev) => ({ ...prev, cantidad: null }));
+                      if (modalErrors.cantidad) {
+                        setModalErrors((prev) => ({ ...prev, cantidad: null }));
+                      }
                     }}
                     className={`w-full px-3 py-2 border rounded-lg text-sm text-gray-800 bg-white focus:outline-none focus:ring-2 transition ${
                       isSalidaExcedida
@@ -1501,10 +1401,11 @@ export default function Movimientos() {
                 </div>
               </div>
 
-              {/* Campo 6: Observación */}
+              {/* Campo: Observación */}
               <div>
                 <label htmlFor="modal-observacion" className="block text-sm font-semibold text-gray-700 mb-1">
-                  6. Observación <span className="text-gray-400 font-normal">(opcional, máximo 50 caracteres)</span>
+                  Observación{' '}
+                  <span className="text-gray-400 font-normal">(opcional, máximo 50 caracteres)</span>
                 </label>
                 <textarea
                   id="modal-observacion"
@@ -1514,7 +1415,9 @@ export default function Movimientos() {
                   value={modalForm.observacion}
                   onChange={(e) => {
                     setModalForm((prev) => ({ ...prev, observacion: e.target.value }));
-                    if (modalErrors.observacion) setModalErrors((prev) => ({ ...prev, observacion: null }));
+                    if (modalErrors.observacion) {
+                      setModalErrors((prev) => ({ ...prev, observacion: null }));
+                    }
                   }}
                   placeholder="Ej: Reposición de mercadería por proveedor / Venta directa en mostrador"
                   className="w-full px-3 py-1.5 border border-gray-300 rounded-lg text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-600 transition resize-none"

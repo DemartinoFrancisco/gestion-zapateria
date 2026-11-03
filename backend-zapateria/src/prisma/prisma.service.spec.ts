@@ -1,11 +1,17 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PrismaService } from './prisma.service.js';
 
 describe('PrismaService (Unit Tests)', () => {
   let service: PrismaService;
+  const originalEnv = { ...process.env };
 
   beforeEach(async () => {
+    process.env.DB_HOST = 'localhost';
+    process.env.DB_USER = 'root';
+    process.env.DB_NAME = 'zapateria';
+    process.env.DB_PORT = '3306';
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [PrismaService],
     }).compile();
@@ -13,29 +19,33 @@ describe('PrismaService (Unit Tests)', () => {
     service = module.get<PrismaService>(PrismaService);
   });
 
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.restoreAllMocks();
+  });
+
   it('debería estar definido el servicio de Prisma', () => {
     expect(service).toBeDefined();
   });
 
+  it('debería fallar rápido al instanciarse si faltan variables críticas de entorno (DB_HOST, DB_USER, DB_NAME)', () => {
+    delete process.env.DB_HOST;
+    expect(() => new PrismaService()).toThrow(/Faltan variables de entorno críticas/);
+  });
+
   it('debería ejecutar $connect al inicializarse el módulo (onModuleInit)', async () => {
-    // 1. ARRANGE
     const spyConnect = vi.spyOn(service, '$connect').mockResolvedValue(undefined);
 
-    // 2. ACT
     await service.onModuleInit();
 
-    // 3. ASSERT
     expect(spyConnect).toHaveBeenCalledTimes(1);
   });
 
   it('debería ejecutar $disconnect al destruirse el módulo (onModuleDestroy)', async () => {
-    // 1. ARRANGE
     const spyDisconnect = vi.spyOn(service, '$disconnect').mockResolvedValue(undefined);
 
-    // 2. ACT
     await service.onModuleDestroy();
 
-    // 3. ASSERT
     expect(spyDisconnect).toHaveBeenCalledTimes(1);
   });
 });

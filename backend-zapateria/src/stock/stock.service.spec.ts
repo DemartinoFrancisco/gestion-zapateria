@@ -282,31 +282,25 @@ describe('StockService (Unit Tests)', () => {
 
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 9: remove() con movimientos asociados (lanza Exception)
+  // CASO 9: remove() con movimientos asociados (P2003 ON DELETE RESTRICT)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería lanzar ConflictException si el registro de inventario tiene movimientos de stock asociados', async () => {
+  it('debería lanzar ConflictException si el registro de inventario tiene movimientos de stock asociados (P2003)', async () => {
     const id = 1;
-    const stockExistente = {
-      id_inventario: id,
-      id_modelo: 1,
-      talle: 42,
-      stock_actual: 8,
-    };
-
-    mockPrismaService.inventario_talles.findUnique.mockResolvedValue(
-      stockExistente,
+    const errorP2003 = new Prisma.PrismaClientKnownRequestError(
+      'Foreign key constraint failed',
+      { code: 'P2003', clientVersion: '7.0.0' },
     );
-    mockPrismaService.movimientos_stock.count.mockResolvedValue(3);
+    mockPrismaService.inventario_talles.delete.mockRejectedValue(errorP2003);
 
     await expect(service.remove(id)).rejects.toThrow(ConflictException);
     await expect(service.remove(id)).rejects.toThrow(
       'No se puede eliminar el talle porque ya posee movimientos de stock en el historial de auditoría',
     );
-    expect(mockPrismaService.inventario_talles.delete).not.toHaveBeenCalled();
+    expect(mockPrismaService.movimientos_stock.count).not.toHaveBeenCalled();
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 10: remove() borrado físico exitoso (0 movimientos asociados)
+  // CASO 10: remove() borrado físico exitoso en un único round-trip (sin TOCTOU)
   // ───────────────────────────────────────────────────────────────────────────
   it('debería eliminar físicamente el registro de inventario si no posee movimientos de stock', async () => {
     const id = 1;
@@ -314,30 +308,23 @@ describe('StockService (Unit Tests)', () => {
       id_inventario: id,
       id_modelo: 1,
       talle: 42,
-      stock_actual: 8,
+      stock_actual: 0,
     };
 
-    mockPrismaService.inventario_talles.findUnique.mockResolvedValue(
-      stockExistente,
-    );
-    mockPrismaService.movimientos_stock.count.mockResolvedValue(0);
     mockPrismaService.inventario_talles.delete.mockResolvedValue(stockExistente);
 
     const resultado = await service.remove(id);
 
     expect(resultado).toEqual(stockExistente);
-    expect(mockPrismaService.movimientos_stock.count).toHaveBeenCalledWith({
-      where: { id_inventario: id },
-    });
     expect(mockPrismaService.inventario_talles.delete).toHaveBeenCalledWith({
       where: { id_inventario: id },
     });
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 11: findByModelo()
+  // CASO 11: findByModelo() con relaciones incluidas y orden por talle
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería retornar el listado de talles y stock para un modelo específico', async () => {
+  it('debería retornar el listado de talles y stock para un modelo específico ordenado por talle', async () => {
     const idModelo = 2;
     const tallesDelModelo = [
       { id_inventario: 10, id_modelo: idModelo, talle: 39, stock_actual: 4 },
@@ -345,6 +332,9 @@ describe('StockService (Unit Tests)', () => {
       { id_inventario: 12, id_modelo: idModelo, talle: 41, stock_actual: 12 },
     ];
 
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue({
+      id_modelo: idModelo,
+    });
     mockPrismaService.inventario_talles.findMany.mockResolvedValue(
       tallesDelModelo,
     );
@@ -352,9 +342,32 @@ describe('StockService (Unit Tests)', () => {
     const resultado = await service.findByModelo(idModelo);
 
     expect(resultado).toEqual(tallesDelModelo);
+    expect(mockPrismaService.modelos_zapatos.findUnique).toHaveBeenCalledWith({
+      where: { id_modelo: idModelo },
+      select: { id_modelo: true },
+    });
     expect(mockPrismaService.inventario_talles.findMany).toHaveBeenCalledWith({
       where: { id_modelo: idModelo },
+      orderBy: { talle: 'asc' },
+      include: {
+        modelos_zapatos: {
+          include: {
+            marcas: true,
+            categorias: true,
+          },
+        },
+      },
     });
+  });
+
+  it('debería lanzar NotFoundException en findByModelo() si el modelo de zapato no existe', async () => {
+    mockPrismaService.modelos_zapatos.findUnique.mockResolvedValue(null);
+
+    await expect(service.findByModelo(999)).rejects.toThrow(NotFoundException);
+    await expect(service.findByModelo(999)).rejects.toThrow(
+      'El modelo de zapato no existe',
+    );
+    expect(mockPrismaService.inventario_talles.findMany).not.toHaveBeenCalled();
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -371,41 +384,81 @@ describe('StockService (Unit Tests)', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 13: remove() cuando el registro de inventario no existe
+  // CASO 13: remove() cuando el registro de inventario no existe (P2025)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería lanzar NotFoundException al intentar eliminar un talle inexistente', async () => {
-    // 1. ARRANGE
+  it('debería lanzar NotFoundException al intentar eliminar un talle inexistente (P2025)', async () => {
     const idInexistente = 999;
-    mockPrismaService.inventario_talles.findUnique.mockResolvedValue(null);
+    const errorP2025 = new Prisma.PrismaClientKnownRequestError(
+      'Record to delete does not exist',
+      { code: 'P2025', clientVersion: '7.0.0' },
+    );
+    mockPrismaService.inventario_talles.delete.mockRejectedValue(errorP2025);
 
-    // 2. ACT & 3. ASSERT
     await expect(service.remove(idInexistente)).rejects.toThrow(NotFoundException);
-    expect(mockPrismaService.movimientos_stock.count).not.toHaveBeenCalled();
-    expect(mockPrismaService.inventario_talles.delete).not.toHaveBeenCalled();
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 14: findAll() con paginación específica
+  // CASO 14: findAll() con paginación y filtros relacionales en servidor
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería soportar paginación personalizada con cálculo correcto de saltos y páginas', async () => {
+  it('debería soportar paginación y filtros relacionales con orden determinístico', async () => {
     // 1. ARRANGE
     mockPrismaService.inventario_talles.count.mockResolvedValue(35);
     mockPrismaService.inventario_talles.findMany.mockResolvedValue([
-      { id_inventario: 11, id_modelo: 1, talle: 42, stock_actual: 3 },
+      { id_inventario: 11, id_modelo: 1, talle: 42, stock_actual: 0 },
     ]);
 
     // 2. ACT
-    const resultado = await service.findAll({ page: 2, limit: 10 });
+    const resultado = await service.findAll({
+      page: 2,
+      limit: 10,
+      id_marca: 1,
+      id_categoria: 2,
+      talle: 42,
+      stock_actual: 0,
+      search: 'Air',
+    });
 
     // 3. ASSERT: skip = 10, take = 10, lastPage = 4
     expect(resultado.meta.page).toBe(2);
     expect(resultado.meta.total).toBe(35);
     expect(resultado.meta.lastPage).toBe(4);
     expect(mockPrismaService.inventario_talles.findMany).toHaveBeenCalledWith({
+      where: {
+        talle: 42,
+        stock_actual: 0,
+        modelos_zapatos: {
+          id_marca: 1,
+          id_categoria: 2,
+          nombre_modelo: { contains: 'Air' },
+        },
+      },
       skip: 10,
       take: 10,
+      orderBy: [{ id_modelo: 'asc' }, { talle: 'asc' }],
       include: expect.any(Object),
     });
+  });
+
+  it('debería filtrar por rango de stock (stockMin y stockMax) y rechazar si stockMin > stockMax', async () => {
+    mockPrismaService.inventario_talles.count.mockResolvedValue(2);
+    mockPrismaService.inventario_talles.findMany.mockResolvedValue([]);
+
+    await service.findAll({ stockMin: 1, stockMax: 6 });
+
+    expect(mockPrismaService.inventario_talles.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          stock_actual: { gte: 1, lte: 6 },
+        },
+      }),
+    );
+
+    await expect(service.findAll({ stockMin: 10, stockMax: 2 })).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.findAll({ stockMin: 10, stockMax: 2 })).rejects.toThrow(
+      'stockMin no puede ser mayor que stockMax',
+    );
   });
 });
 

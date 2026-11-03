@@ -4,6 +4,7 @@ import {
   ApiOperation,
   ApiResponse,
   ApiQuery,
+  ApiParam,
   ApiBadRequestResponse,
 } from '@nestjs/swagger';
 
@@ -38,6 +39,18 @@ export function DocListarCategorias() {
         'Cantidad de resultados por página (tope máximo: 100, default: 20). Si supera 100, la solicitud será rechazada con 400 Bad Request.',
       type: Number,
     }),
+    ApiQuery({
+      name: 'search',
+      required: false,
+      description: 'Filtrar categorías por nombre parcial o ID exacto',
+      type: String,
+    }),
+    ApiQuery({
+      name: 'activa',
+      required: false,
+      description: 'Filtrar por estado activa (true = activas | false = inactivas | omitido = todas)',
+      type: Boolean,
+    }),
     ApiResponse({ status: 200, description: 'Listado paginado de categorías' }),
     ApiBadRequestResponse({
       description:
@@ -49,6 +62,7 @@ export function DocListarCategorias() {
 export function DocObtenerCategoria() {
   return applyDecorators(
     ApiOperation({ summary: 'Obtener una categoría por su ID' }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({ status: 200, description: 'Categoría encontrada' }),
     ApiResponse({ status: 404, description: 'Categoría no encontrada' }),
   );
@@ -57,6 +71,7 @@ export function DocObtenerCategoria() {
 export function DocActualizarCategoria() {
   return applyDecorators(
     ApiOperation({ summary: 'Actualizar el nombre de una categoría' }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({ status: 200, description: 'Categoría actualizada con éxito' }),
     ApiResponse({ status: 404, description: 'Categoría no encontrada' }),
     ApiResponse({ status: 409, description: 'El nombre nuevo ya está en uso' }),
@@ -66,6 +81,7 @@ export function DocActualizarCategoria() {
 export function DocEliminarCategoria() {
   return applyDecorators(
     ApiOperation({ summary: 'Eliminar una categoría (Hard Delete)' }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({ status: 200, description: 'Categoría eliminada con éxito' }),
     ApiResponse({ status: 404, description: 'Categoría no encontrada' }),
     ApiResponse({
@@ -79,8 +95,9 @@ export function DocInactivarZapatos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Inactivar todos los zapatos asociados a esta categoría (categoria_Activa: false)',
+        'Inactivar todos los zapatos asociados a esta categoría (categoria_activa: false)',
     }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({
       status: 200,
       description: 'Zapatos inactivados exitosamente',
@@ -93,8 +110,9 @@ export function DocActivarZapatos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Reactivar todos los zapatos asociados a esta categoría (categoria_Activa: true)',
+        'Reactivar todos los zapatos asociados a esta categoría (categoria_activa: true)',
     }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({
       status: 200,
       description: 'Zapatos reactivados exitosamente',

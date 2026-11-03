@@ -105,6 +105,46 @@ describe('Zapatos DTOs - Validaciones y Reglas de Negocio', () => {
       const errCat = errors.find((e) => e.property === 'id_categoria');
       expect(errCat?.constraints?.isInt).toBe('El ID de la categoría debe ser un número entero');
     });
+
+    it('debería recortar espacios con @Trim() y rechazar nombres compuestos solo por espacios', async () => {
+      const dtoConEspacios = plainToInstance(CreateZapatoDto, {
+        nombre_modelo: '   Air Max 90   ',
+        id_marca: 1,
+        id_categoria: 2,
+        precio_lista: 50000,
+      });
+      expect(dtoConEspacios.nombre_modelo).toBe('Air Max 90');
+      expect((await validate(dtoConEspacios)).length).toBe(0);
+
+      const dtoSoloEspacios = plainToInstance(CreateZapatoDto, {
+        nombre_modelo: '     ',
+        id_marca: 1,
+        id_categoria: 2,
+        precio_lista: 50000,
+      });
+      const errors = await validate(dtoSoloEspacios);
+      expect(errors.find((e) => e.property === 'nombre_modelo')?.constraints?.isNotEmpty).toBeDefined();
+    });
+
+    it('debería rechazar precios con más de 2 decimales o que superen DECIMAL(10,2)', async () => {
+      const dtoDecimales = plainToInstance(CreateZapatoDto, {
+        nombre_modelo: 'Air Max',
+        id_marca: 1,
+        id_categoria: 2,
+        precio_lista: 100.555,
+      });
+      const dtoOverflow = plainToInstance(CreateZapatoDto, {
+        nombre_modelo: 'Air Max',
+        id_marca: 1,
+        id_categoria: 2,
+        precio_lista: 100000000,
+      });
+
+      expect((await validate(dtoDecimales)).find((e) => e.property === 'precio_lista')).toBeDefined();
+      expect((await validate(dtoOverflow)).find((e) => e.property === 'precio_lista')?.constraints?.max).toBe(
+        'El precio de lista no puede superar 99999999.99',
+      );
+    });
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -163,6 +203,13 @@ describe('Zapatos DTOs - Validaciones y Reglas de Negocio', () => {
       // 3. ASSERT
       expect(dtoActivo.activo).toBe(true);
       expect(dtoInactivo.activo).toBe(false);
+    });
+
+    it('debería rechazar id_marca o id_categoria decimales en filtros', async () => {
+      const dto = plainToInstance(FilterZapatosDto, { id_marca: '1.5', id_categoria: '0' });
+      const errors = await validate(dto);
+      expect(errors.find((e) => e.property === 'id_marca')).toBeDefined();
+      expect(errors.find((e) => e.property === 'id_categoria')).toBeDefined();
     });
   });
 });

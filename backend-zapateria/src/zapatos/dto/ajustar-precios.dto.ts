@@ -1,6 +1,7 @@
-import { IsNotEmpty, IsNumber, IsOptional, IsString, Min, Max, NotEquals } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsOptional, IsString, IsInt, IsPositive, Min, Max, NotEquals } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+import { Trim } from '../../common/transformers/trim.transformer.js';
 
 export class AjustarPreciosDto {
   // ──────────────────────────────────────────────────────────────────────────
@@ -32,7 +33,8 @@ export class AjustarPreciosDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({}, { message: 'El ID de la marca debe ser un número' })
+  @IsInt({ message: 'El ID de la marca debe ser un número entero' })
+  @IsPositive({ message: 'El ID de la marca debe ser un número positivo' })
   id_marca?: number;
 
   @ApiPropertyOptional({
@@ -41,7 +43,8 @@ export class AjustarPreciosDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({}, { message: 'El ID de la categoría debe ser un número' })
+  @IsInt({ message: 'El ID de la categoría debe ser un número entero' })
+  @IsPositive({ message: 'El ID de la categoría debe ser un número positivo' })
   id_categoria?: number;
 
   @ApiPropertyOptional({
@@ -49,6 +52,7 @@ export class AjustarPreciosDto {
     example: 'Nike',
   })
   @IsOptional()
+  @Trim()
   @IsString({ message: 'El nombre de la marca debe ser un texto' })
   marca?: string;
 
@@ -57,6 +61,7 @@ export class AjustarPreciosDto {
     example: 'Running',
   })
   @IsOptional()
+  @Trim()
   @IsString({ message: 'El nombre de la categoría debe ser un texto' })
   categoria?: string;
 
@@ -66,8 +71,9 @@ export class AjustarPreciosDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({}, { message: 'El precio mínimo debe ser un número' })
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El precio mínimo debe ser un número con hasta 2 decimales' })
   @Min(0, { message: 'El precio mínimo no puede ser negativo' })
+  @Max(99999999.99, { message: 'El precio mínimo no puede superar 99999999.99' })
   precioMin?: number;
 
   @ApiPropertyOptional({
@@ -76,8 +82,8 @@ export class AjustarPreciosDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({}, { message: 'El precio máximo debe ser un número' })
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'El precio máximo debe ser un número con hasta 2 decimales' })
   @Min(0, { message: 'El precio máximo no puede ser negativo' })
+  @Max(99999999.99, { message: 'El precio máximo no puede superar 99999999.99' })
   precioMax?: number;
 }
-

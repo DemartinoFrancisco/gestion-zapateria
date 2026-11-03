@@ -13,7 +13,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],
-      include: ['src/components/**', 'src/pages/**'],
+      include: ['src/components/**', 'src/pages/**', 'src/hooks/**', 'src/utils/**', 'src/App.jsx'],
       exclude: ['src/test/**', 'src/api/**'],
     },
   },

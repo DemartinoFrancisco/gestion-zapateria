@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SearchableAutocompleteInput from './SearchableAutocompleteInput'
 import api from '../api/axiosConfig'
@@ -10,7 +10,7 @@ import api from '../api/axiosConfig'
  * - Al hacer click en el input o en la flechita, abre el menú desplegable.
  * - Consulta a la API para traer las opciones.
  * - Limita las sugerencias en pantalla a un máximo (3 por defecto).
- * - Cuando el usuario tipea, filtra en vivo con un retardo (debounce).
+ * - Cuando el usuario tipea, filtra en vivo con un retardo de 150ms a proposito para no hacer peticiones en cada milisegundo que el usuarioe escribe (debounce).
  * - Al hacer click en una opción, selecciona el ID numérico y el nombre.
  * - Si el usuario ya tenía una opción elegida y vuelve a tipear, desvincula el ID.
  * - Permite limpiar el campo con el botón (X).
@@ -122,7 +122,7 @@ describe('SearchableAutocompleteInput component', () => {
       expect(api.get).toHaveBeenCalledWith(
         '/marcas',
         expect.objectContaining({
-          params: expect.objectContaining({ limit: 100 }),
+          params: expect.objectContaining({ limit: 20 }),
         })
       )
     })
@@ -422,28 +422,89 @@ describe('SearchableAutocompleteInput component', () => {
     consoleSpy.mockRestore()
   })
 
-  it('ejecuta la búsqueda con debounce(espera a que el usuario deje de tipear) al tipear caracteres sucesivos', async () => {
-    // 1. ARRANGE
+  it('ejecuta la búsqueda con debounce real (una sola petición HTTP tras tipear rápido) y envía search al backend', async () => {
+    vi.useFakeTimers()
+    try {
+      api.get.mockResolvedValue({
+        data: {
+          data: [{ id_marca: 1, nombre_marca: 'Nike Runner' }],
+          meta: { total: 1, page: 1, lastPage: 1 },
+        },
+      })
+
+      render(
+        <SearchableAutocompleteInput
+          endpoint="/marcas"
+          idField="id_marca"
+          nameField="nombre_marca"
+          label="Marca"
+        />
+      )
+
+      const input = screen.getByRole('textbox')
+      fireEvent.change(input, { target: { value: 'N' } })
+      fireEvent.change(input, { target: { value: 'Ni' } })
+      fireEvent.change(input, { target: { value: 'Nik' } })
+
+      // Antes de los 150ms no debe haber disparado ninguna petición por onChange
+      expect(api.get).not.toHaveBeenCalled()
+
+      await act(async () => {
+        vi.advanceTimersByTime(160)
+      })
+
+      expect(api.get).toHaveBeenCalledTimes(1)
+      expect(api.get).toHaveBeenCalledWith(
+        '/marcas',
+        expect.objectContaining({
+          params: expect.objectContaining({ search: 'Nik' }),
+        }),
+      )
+      expect(screen.getByText('Nike Runner')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('permite navegar opciones con ArrowDown y ArrowUp, expone atributos ARIA (listbox/option/aria-selected) y selecciona con Enter', async () => {
     const user = userEvent.setup()
-    api.get.mockResolvedValue({
-      data: [{ id: 1, name: 'Nike Runner' }],
+    const handleSelect = vi.fn()
+    api.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          { id_marca: 1, nombre_marca: 'Nike' },
+          { id_marca: 2, nombre_marca: 'Adidas' },
+        ],
+        meta: { total: 2, page: 1, lastPage: 1 },
+      },
     })
 
     render(
       <SearchableAutocompleteInput
         endpoint="/marcas"
+        idField="id_marca"
+        nameField="nombre_marca"
         label="Marca"
+        onSelect={handleSelect}
       />
     )
 
-    // 2. ACT
-    // Tipeamos caracteres en el input
     const input = screen.getByRole('textbox')
-    await user.type(input, 'Nik')
+    await user.click(input)
+    expect(await screen.findByText('Adidas')).toBeInTheDocument()
+    expect(screen.getByRole('listbox')).toBeInTheDocument()
 
-    // 3. ASSERT
-    // findByText espera automáticamente que se cumpla el debounce y la API responda
-    expect(await screen.findByText('Nike Runner')).toBeInTheDocument()
+    await user.keyboard('{ArrowDown}{ArrowDown}')
+    const options = screen.getAllByRole('option')
+    expect(options[1]).toHaveAttribute('aria-selected', 'true')
+
+    await user.keyboard('{ArrowUp}')
+    expect(options[0]).toHaveAttribute('aria-selected', 'true')
+
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(handleSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 2, name: 'Adidas' }),
+    )
   })
 
   it('aplica formateo personalizado si se pasa la prop formatOptionLabel', async () => {

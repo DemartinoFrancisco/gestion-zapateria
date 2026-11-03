@@ -45,6 +45,16 @@ describe('Marcas DTOs - Validaciones', () => {
       const err = errors.find((e) => e.property === 'nombre_marca');
       expect(err?.constraints?.maxLength).toBe('El nombre de la marca no puede tener más de 50 caracteres');
     });
+
+    it('debería recortar espacios con @Trim() y rechazar solo espacios', async () => {
+      const dtoOk = plainToInstance(CreateMarcaDto, { nombre_marca: '  Nike  ' });
+      expect(dtoOk.nombre_marca).toBe('Nike');
+      expect((await validate(dtoOk)).length).toBe(0);
+
+      const dtoSoloEspacios = plainToInstance(CreateMarcaDto, { nombre_marca: '   ' });
+      const errors = await validate(dtoSoloEspacios);
+      expect(errors.find((e) => e.property === 'nombre_marca')?.constraints?.isNotEmpty).toBeDefined();
+    });
   });
 
   describe('UpdateMarcaDto', () => {

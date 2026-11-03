@@ -1,16 +1,48 @@
-# React + Vite
+# Frontend Zapatería — SPA (React 19 + Vite + Tailwind CSS v4)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Aplicación web de gestión de catálogo, stock por talles y auditoría de movimientos para zapatería, construida con **React 19**, **Vite 8**, **Tailwind CSS v4**, **React Hook Form** y **Axios**.
 
-Currently, two official plugins are available:
+Para la guía completa del monorepo (instalación de base de datos, backend y arquitectura general), consultá el [`README.md` principal](../README.md).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+---
 
-## React Compiler
+## Pantallas y Componentes Clave
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **Marcas y Categorías (`CatalogoPage.jsx`)**: Gestión unificada de catálogos maestros con búsqueda paginada, edición inline, baja/reactivación en cascada de modelos asociados y eliminación física segura.
+- **Zapatos (`Zapatos.jsx`)**: Administración de modelos con filtros server-side combinados, alta/edición, baja lógica, eliminación física (para errores de carga sin talles) y modal de ajuste masivo de precios porcentual.
+- **Stock (`Stock.jsx`)**: Gestión de talles (`30` a `50`, enteros y `.5`) y existencias por modelo con buscador predictivo remoto (`SearchableAutocompleteInput.jsx`).
+- **Movimientos (`Movimientos.jsx`)**: Historial auditable de ingresos y egresos con filtros por marca, categoría, modelo, talle específico, rango de fechas y tipo de operación.
+- **Resiliencia y UX**: `ErrorBoundary` global, cancelación automática de peticiones en vuelo con `AbortController`, notificaciones `Toast` accesibles y modales de confirmación (`ConfirmModal`) con soporte de teclado (`Escape`, `aria-modal`, `aria-selected`).
 
-## Expanding the Oxlint configuration
+---
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Configuración Rápida
+
+1. Instalá las dependencias:
+   ```bash
+   npm install
+   ```
+2. *(Opcional)* Configurá la URL del backend creando un archivo `.env` con `VITE_API_URL=http://localhost:3000` (valor utilizado por defecto).
+
+---
+
+## Scripts Disponibles
+
+```bash
+# Servidor de desarrollo (http://localhost:5173)
+npm run dev
+
+# Build de producción (dist/)
+npm run build
+npm run preview
+
+# Linter (oxlint)
+npm run lint
+
+# Tests unitarios y de integración de componentes (Vitest + Testing Library)
+npm run test:run
+npm run test:cov
+
+# Tests End-to-End en navegador real (Playwright)
+npm run test:e2e
+```

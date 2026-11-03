@@ -7,7 +7,16 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateStockDto } from './dto/create-stock.dto.js';
-import { PaginacionDto } from '../common/dto/paginacion.dto.js';
+import { FilterStockDto } from './dto/filter-stock.dto.js';
+
+const RELACIONES_STOCK = {
+  modelos_zapatos: {
+    include: {
+      marcas: true,
+      categorias: true,
+    },
+  },
+} as const;
 
 @Injectable()
 export class StockService {
@@ -16,7 +25,7 @@ export class StockService {
   // ───────────────────────────────────────────────────────────────────────────
   // Crear un nuevo registro de inventario (talle y stock de un modelo de zapato)
   // 1. Valida existencia del zapato (NotFoundException)
-  // 2. Valida que el zapato esté activo (BadRequestException si está inactivo)
+  // 2. Valida que el zapato y sus 3 banderas estén activos (BadRequestException si alguno está inactivo)
   // 3. Atrapa P2002 (violación de unicidad [id_modelo, talle])
   // 4. Atrapa P2003 (violación de FK cuando el modelo de zapato no existe)
   // ───────────────────────────────────────────────────────────────────────────
@@ -29,7 +38,7 @@ export class StockService {
     if (!zapato) {
       throw new NotFoundException('El modelo de zapato no existe');
     }
-    
+
     // REGLA DE NEGOCIO: Bloqueamos el ingreso de mercadería nueva si el modelo está inactivo/discontinuado,
     // o si su marca o categoría asociada fueron dadas de baja (las 3 banderas deben ser true).
     // (El stock preexistente sí se mantiene en la base de datos para poder vender el remanente físico).
@@ -63,25 +72,61 @@ export class StockService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Obtener todos los registros de inventario con paginación
+  // Obtener registros de inventario con paginación y filtros relacionales en BD
   // ───────────────────────────────────────────────────────────────────────────
-  async findAll(paginacionDto: PaginacionDto = new PaginacionDto()) {
-    const { page = 1, limit = 20 } = paginacionDto;
+  async findAll(filtros: FilterStockDto = new FilterStockDto()) {
+    const {
+      page = 1,
+      limit = 20,
+      id_marca,
+      marca,
+      id_categoria,
+      categoria,
+      id_modelo,
+      search,
+      talle,
+      stock_actual,
+      stockMin,
+      stockMax,
+    } = filtros;
     const skip = (page - 1) * limit;
 
+    if (stockMin !== undefined && stockMax !== undefined && stockMin > stockMax) {
+      throw new BadRequestException('stockMin no puede ser mayor que stockMax');
+    }
+
+    const filtroModelo: Prisma.modelos_zapatosWhereInput = {
+      ...(id_marca !== undefined && { id_marca }),
+      ...(id_categoria !== undefined && { id_categoria }),
+      ...(search && { nombre_modelo: { contains: search } }),
+      ...(marca && id_marca === undefined && { marcas: { nombre_marca: { contains: marca } } }),
+      ...(categoria && id_categoria === undefined && { categorias: { nombre_categoria: { contains: categoria } } }),
+    };
+
+    const tieneRangoStock = stockMin !== undefined || stockMax !== undefined;
+
+    const where: Prisma.inventario_tallesWhereInput = {
+      ...(id_modelo !== undefined && { id_modelo }),
+      ...(talle !== undefined && { talle }),
+      ...(stock_actual !== undefined
+        ? { stock_actual }
+        : tieneRangoStock && {
+            stock_actual: {
+              ...(stockMin !== undefined && { gte: stockMin }),
+              ...(stockMax !== undefined && { lte: stockMax }),
+            },
+          }),
+      ...(Object.keys(filtroModelo).length > 0 && { modelos_zapatos: filtroModelo }),
+    };
+
     const [total, data] = await Promise.all([
-      this.prisma.inventario_talles.count(),
+      this.prisma.inventario_talles.count({ where }),
       this.prisma.inventario_talles.findMany({
+        where,
         skip,
         take: limit,
-        include: {
-          modelos_zapatos: {
-            include: {
-              marcas: true,
-              categorias: true,
-            },
-          },
-        },
+        orderBy: [{ id_modelo: 'asc' }, { talle: 'asc' }],
+        include: RELACIONES_STOCK,
       }),
     ]);
 
@@ -114,41 +159,53 @@ export class StockService {
     return stock;
   }
 
-
   // ───────────────────────────────────────────────────────────────────────────
-  // Borrado físico blindado (Safe Hard Delete) del registro de inventario (sirve para corregir errores humanos especificos,
-  // como por ejemplo poner un talle 48 para un modelo de zapatos de bebe)
-  // 1. Busca el registro de inventario (lanza NotFoundException si no existe).
-  // 2. Cuenta los movimientos históricos en movimientos_stock.
-  // 3. Si tiene movimientos (> 0), bloquea el borrado con ConflictException para
-  //    garantizar la integridad referencial y la auditoría.
-  // 4. Si tiene 0 movimientos, permite el borrado físico para corregir errores humanos de tipeo.
+  // Borrado físico blindado (Safe Hard Delete) en un único round-trip sin TOCTOU
+  // Delega la verificación de integridad a la restricción ON DELETE RESTRICT de
+  // movimientos_stock en MySQL:
+  //   - P2025 → NotFoundException (404) si el registro no existe.
+  //   - P2003 → ConflictException (409) si ya posee movimientos históricos.
   // ───────────────────────────────────────────────────────────────────────────
   async remove(id: number) {
-    await this.findOne(id);
-
-    const movimientosCount = await this.prisma.movimientos_stock.count({
-      where: { id_inventario: id },
-    });
-
-    if (movimientosCount > 0) {
-      throw new ConflictException(
-        'No se puede eliminar el talle porque ya posee movimientos de stock en el historial de auditoría',
-      );
+    try {
+      return await this.prisma.inventario_talles.delete({
+        where: { id_inventario: id },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException(
+            `El registro de inventario con id ${id} no fue encontrado`,
+          );
+        }
+        if (error.code === 'P2003') {
+          throw new ConflictException(
+            'No se puede eliminar el talle porque ya posee movimientos de stock en el historial de auditoría',
+          );
+        }
+      }
+      throw error;
     }
-
-    return this.prisma.inventario_talles.delete({
-      where: { id_inventario: id },
-    });
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Consulta de talles y stock disponibles por modelo de calzado
+  // Consulta de talles y stock disponibles por modelo de calzado (ordenados por talle)
+  // Valida que el modelo exista en la BD (404 si id_modelo es inexistente)
   // ───────────────────────────────────────────────────────────────────────────
   async findByModelo(id_modelo: number) {
+    const zapato = await this.prisma.modelos_zapatos.findUnique({
+      where: { id_modelo },
+      select: { id_modelo: true },
+    });
+
+    if (!zapato) {
+      throw new NotFoundException('El modelo de zapato no existe');
+    }
+
     return this.prisma.inventario_talles.findMany({
       where: { id_modelo },
+      orderBy: { talle: 'asc' },
+      include: RELACIONES_STOCK,
     });
   }
 }
-

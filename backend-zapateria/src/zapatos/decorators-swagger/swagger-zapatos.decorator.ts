@@ -24,7 +24,7 @@ export function DocCrearZapato() {
     ApiOperation({ summary: 'Registrar un nuevo modelo de zapato' }),
     ApiCreatedResponse({ description: 'Modelo de zapato creado con éxito' }),
     ApiBadRequestResponse({
-      description: 'Datos de entrada inválidos o incompletos',
+      description: 'Datos de entrada inválidos, o la marca/categoría seleccionada se encuentra inactiva',
     }),
     ApiConflictResponse({
       description:
@@ -51,7 +51,25 @@ export function DocAjustarPrecios() {
 export function DocListarZapatos() {
   return applyDecorators(
     ApiOperation({
-      summary: 'Listar zapatos con filtros opcionales y paginación',
+      summary: 'Listar zapatos con filtros y paginación',
+    }),
+    ApiQuery({
+      name: 'id_marca',
+      required: false,
+      type: Number,
+      description: 'Filtrar por ID exacto de marca. Ej: 1',
+    }),
+    ApiQuery({
+      name: 'id_categoria',
+      required: false,
+      type: Number,
+      description: 'Filtrar por ID exacto de categoría. Ej: 2',
+    }),
+    ApiQuery({
+      name: 'search',
+      required: false,
+      type: String,
+      description: 'Filtrar por nombre parcial del modelo. Ej: air',
     }),
     ApiQuery({
       name: 'marca',
@@ -161,7 +179,29 @@ export function DocInactivarZapato() {
   );
 }
 
-export const DocEliminarZapato = DocInactivarZapato;
+export function DocEliminarZapato() {
+  return applyDecorators(
+    ApiOperation({
+      summary:
+        'Eliminar físicamente un modelo de zapato (solo para corregir errores de carga: el modelo no debe tener talles)',
+    }),
+    ApiParam({
+      name: 'id',
+      type: Number,
+    }),
+    ApiOkResponse({ description: 'Modelo de zapato eliminado de la base de datos' }),
+    ApiNotFoundResponse({
+      description: 'El zapato especificado no fue encontrado',
+    }),
+    ApiConflictResponse({
+      description:
+        'El modelo tiene talles registrados en el inventario: debe inactivarse con PATCH /zapatos/:id/inactivar',
+    }),
+    ApiBadRequestResponse({
+      description: 'El ID ingresado debe ser un número entero',
+    }),
+  );
+}
 
 export function DocActivarZapato() {
   return applyDecorators(
@@ -177,7 +217,8 @@ export function DocActivarZapato() {
       description: 'El zapato especificado no fue encontrado',
     }),
     ApiBadRequestResponse({
-      description: 'El ID ingresado debe ser un número entero',
+      description:
+        'El ID ingresado debe ser un número entero, o la marca/categoría del zapato se encuentra inactiva',
     }),
   );
 }

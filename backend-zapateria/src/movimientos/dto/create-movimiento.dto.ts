@@ -1,6 +1,7 @@
 import { IsInt, Min, IsEnum, IsString, IsOptional, IsNotEmpty, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { movimientos_stock_tipo } from '@prisma/client';
+import { Trim } from '../../common/transformers/trim.transformer.js';
 
 export class CreateMovimientoDto {
   @ApiProperty({
@@ -39,6 +40,7 @@ export class CreateMovimientoDto {
     maxLength: 50,
   })
   @IsOptional()
+  @Trim()
   @IsString({ message: 'La observación debe ser una cadena de texto' })
   @MaxLength(50, { message: 'La observación no puede tener más de 50 caracteres' })
   observacion?: string;

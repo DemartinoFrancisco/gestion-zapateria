@@ -27,83 +27,142 @@ export class MovimientosService {
   constructor(private readonly prisma: PrismaService) {}
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Registrar movimiento de stock
-  // 1. Busca el registro de inventario (talle).
-  // 2. Si es SALIDA, valida que la cantidad no supere stock_actual (BadRequestException).
-  // 3. crea registro en movimientos_stock y actualiza stock_actual.
+  // Registrar movimiento de stock (TRANSACCIÓN ATÓMICA, libre de race conditions)
+  //
+  // SALIDA: la validación de stock y el descuento ocurren en UNA sola sentencia SQL
+  //   UPDATE inventario_talles SET stock_actual = stock_actual - ? WHERE id_inventario = ? AND stock_actual >= ?
+  // InnoDB toma el lock de la fila y re-evalúa el WHERE: si dos salidas llegan a la vez, la segunda
+  // espera y ve el stock ya descontado (affected rows = 0 → "stock insuficiente").
+  // Además la base tiene CHECK (stock_actual >= 0) como red de seguridad.
+  //
+  // INGRESO: se bloquea si el modelo está inactivo o su marca/categoría fueron dadas de baja
+  // (misma regla que al registrar talles nuevos). Las SALIDAS siempre se permiten para vender el remanente.
   // ───────────────────────────────────────────────────────────────────────────
   async create(createMovimientoDto: CreateMovimientoDto) {
     const { id_inventario, tipo, cantidad, observacion } = createMovimientoDto;
 
     return this.prisma.$transaction(async (tx) => {
-      // 1. Buscar el talle en inventario_talles
-      const inventario = await tx.inventario_talles.findUnique({
-        where: { id_inventario },
-      });
+      if (tipo === movimientos_stock_tipo.INGRESO) {
+        const inventario = await tx.inventario_talles.findUnique({
+          where: { id_inventario },
+          include: {
+            modelos_zapatos: {
+              select: { activo: true, marca_activa: true, categoria_activa: true },
+            },
+          },
+        });
 
-      if (!inventario) {
-        throw new NotFoundException(
-          `El registro de inventario con id ${id_inventario} no fue encontrado`,
-        );
+        if (!inventario) {
+          throw new NotFoundException(
+            `El registro de inventario con id ${id_inventario} no fue encontrado`,
+          );
+        }
+
+        const modelo = inventario.modelos_zapatos;
+        if (!modelo.activo || !modelo.marca_activa || !modelo.categoria_activa) {
+          throw new BadRequestException(
+            'No se pueden registrar ingresos de stock en un modelo inactivo',
+          );
+        }
+
+        await tx.inventario_talles.update({
+          where: { id_inventario },
+          data: { stock_actual: { increment: cantidad } },
+        });
+      } else {
+        const { count } = await tx.inventario_talles.updateMany({
+          where: { id_inventario, stock_actual: { gte: cantidad } },
+          data: { stock_actual: { decrement: cantidad } },
+        });
+
+        if (count === 0) {
+          // Distinguimos "no existe" (404) de "stock insuficiente" (400)
+          const inventario = await tx.inventario_talles.findUnique({
+            where: { id_inventario },
+            select: { stock_actual: true },
+          });
+
+          if (!inventario) {
+            throw new NotFoundException(
+              `El registro de inventario con id ${id_inventario} no fue encontrado`,
+            );
+          }
+
+          throw new BadRequestException(
+            `Stock insuficiente para realizar la salida. Stock actual: ${inventario.stock_actual}, cantidad solicitada: ${cantidad}`,
+          );
+        }
       }
 
-      // 2. Si es SALIDA, validar stock disponible
-      if (
-        tipo === movimientos_stock_tipo.SALIDA &&
-        cantidad > inventario.stock_actual
-      ) {
-        throw new BadRequestException(
-          `Stock insuficiente para realizar la salida. Stock actual: ${inventario.stock_actual}, cantidad solicitada: ${cantidad}`,
-        );
-      }
-
-      // 3. Crear el registro inmutable en movimientos_stock
-      const nuevoMovimiento = await tx.movimientos_stock.create({
-        data: {
-          id_inventario,
-          tipo,
-          cantidad,
-          observacion,
-        },
+      // Registro inmutable del movimiento (si algo falla arriba, la transacción revierte todo)
+      return tx.movimientos_stock.create({
+        data: { id_inventario, tipo, cantidad, observacion },
       });
-
-      // 4. Actualización matemática de stock_actual
-      await tx.inventario_talles.update({
-        where: { id_inventario },
-        data: {
-          stock_actual:
-            tipo === movimientos_stock_tipo.INGRESO
-              ? { increment: cantidad }
-              : { decrement: cantidad },
-        },
-      });
-
-      return nuevoMovimiento;
     });
   }
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Listar todos los movimientos de stock (Auditoría completa ordenada por fecha)
-  // Soporta filtros: fechaDesde, fechaHasta, tipo y paginación (page, limit)
+  // Listar movimientos de stock (auditoría ordenada por fecha desc) con paginación.
+  // Filtros delegados a MySQL: fechaDesde, fechaHasta, tipo, id_marca, id_categoria,
+  // id_modelo, id_inventario (reemplazan a los antiguos endpoints sin paginar /marca/:id, etc).
   // ───────────────────────────────────────────────────────────────────────────
   async findAll(filtros: FilterMovimientosDto = {}) {
-    const { page = 1, limit = 20, fechaDesde, fechaHasta, tipo } = filtros;
+    const {
+      page = 1,
+      limit = 20,
+      search,
+      fechaDesde,
+      fechaHasta,
+      tipo,
+      id_marca,
+      marca,
+      id_categoria,
+      categoria,
+      id_modelo,
+      id_inventario,
+    } = filtros;
     const skip = (page - 1) * limit;
 
-    let fechaHastaDate: Date | undefined;
-    if (fechaHasta) {
-      fechaHastaDate = new Date(fechaHasta);
-      // Si enviaron solo fecha (YYYY-MM-DD), expandimos hasta el último milisegundo del día
-      if (fechaHasta.length <= 10) {
-        fechaHastaDate.setUTCHours(23, 59, 59, 999);
-      }
+    const fechaDesdeDate = fechaDesde
+      ? fechaDesde.length <= 10
+        ? new Date(`${fechaDesde}T00:00:00.000`)
+        : new Date(fechaDesde)
+      : undefined;
+    const fechaHastaDate = fechaHasta
+      ? fechaHasta.length <= 10
+        ? new Date(`${fechaHasta}T23:59:59.999`)
+        : new Date(fechaHasta)
+      : undefined;
+
+    if (fechaDesdeDate && fechaHastaDate && fechaDesdeDate > fechaHastaDate) {
+      throw new BadRequestException(
+        'fechaDesde no puede ser posterior a fechaHasta',
+      );
     }
+
+    const filtroModelo = {
+      ...(id_marca !== undefined && { id_marca }),
+      ...(id_categoria !== undefined && { id_categoria }),
+      ...(search && { nombre_modelo: { contains: search } }),
+      ...(marca && id_marca === undefined && { marcas: { nombre_marca: { contains: marca } } }),
+      ...(categoria && id_categoria === undefined && {
+        categorias: { nombre_categoria: { contains: categoria } },
+      }),
+    };
+    const tieneFiltroModelo = Object.keys(filtroModelo).length > 0;
 
     const where = {
       ...(tipo && { tipo }),
-      ...((fechaDesde || fechaHastaDate) && {
+      ...(id_inventario !== undefined && { id_inventario }),
+      ...((id_modelo !== undefined || tieneFiltroModelo) && {
+        inventario_talles: {
+          ...(id_modelo !== undefined && { id_modelo }),
+          ...(tieneFiltroModelo && { modelos_zapatos: filtroModelo }),
+        },
+      }),
+      ...((fechaDesdeDate || fechaHastaDate) && {
         fecha_hora: {
-          ...(fechaDesde && { gte: new Date(fechaDesde) }),
+          ...(fechaDesdeDate && { gte: fechaDesdeDate }),
           ...(fechaHastaDate && { lte: fechaHastaDate }),
         },
       }),
@@ -115,7 +174,8 @@ export class MovimientosService {
         skip,
         take: limit,
         where,
-        orderBy: { fecha_hora: 'desc' },
+        // id_movimiento desempata movimientos con la misma fecha → paginación estable
+        orderBy: [{ fecha_hora: 'desc' }, { id_movimiento: 'desc' }],
         include: RELACIONES_MOVIMIENTO,
       }),
     ]);
@@ -148,68 +208,5 @@ export class MovimientosService {
     }
 
     return movimiento;
-  }
-
-  // ───────────────────────────────────────────────────────────────────────────
-  // Filtro relacional: Movimientos por ID de Inventario (talle específico)
-  // ───────────────────────────────────────────────────────────────────────────
-  async findByInventario(idInventario: number) {
-    return this.prisma.movimientos_stock.findMany({
-      where: { id_inventario: idInventario },
-      orderBy: { fecha_hora: 'desc' },
-      include: RELACIONES_MOVIMIENTO,
-    });
-  }
-
-  // ───────────────────────────────────────────────────────────────────────────
-  // Filtro relacional: Movimientos por ID de Modelo de Zapato
-  // Cruzando tabla: movimientos_stock -> inventario_talles (id_modelo)
-  // ───────────────────────────────────────────────────────────────────────────
-  async findByModelo(idModelo: number) {
-    return this.prisma.movimientos_stock.findMany({
-      where: {
-        inventario_talles: {
-          id_modelo: idModelo,
-        },
-      },
-      orderBy: { fecha_hora: 'desc' },
-      include: RELACIONES_MOVIMIENTO,
-    });
-  }
-
-  // ───────────────────────────────────────────────────────────────────────────
-  // Filtro relacional: Movimientos por ID de Marca
-  // Cruzando tablas: movimientos_stock -> inventario_talles -> modelos_zapatos (id_marca)
-  // ───────────────────────────────────────────────────────────────────────────
-  async findByMarca(idMarca: number) {
-    return this.prisma.movimientos_stock.findMany({
-      where: {
-        inventario_talles: {
-          modelos_zapatos: {
-            id_marca: idMarca,
-          },
-        },
-      },
-      orderBy: { fecha_hora: 'desc' },
-      include: RELACIONES_MOVIMIENTO,
-    });
-  }
-
-  // ───────────────────────────────────────────────────────────────────────────
-  // Filtro relacional: Movimientos por ID de Categoría
-  // Cruzando tablas: movimientos_stock -> inventario_talles -> modelos_zapatos (id_categoria)
-  // ───────────────────────────────────────────────────────────────────────────
-  async findByCategoria(idCategoria: number) {
-    return this.prisma.movimientos_stock.findMany({
-      where: {
-        inventario_talles: {
-          modelos_zapatos: {
-            id_categoria: idCategoria,
-          },
-        },
-      },
-      orderBy: { fecha_hora: 'desc' },
-      include: RELACIONES_MOVIMIENTO,
-    });
   }
 }

@@ -49,6 +49,32 @@ describe('PaginacionDto y DTOs derivados - Regla de seguridad de límite máximo
         'limit debe ser mayor o igual a 1',
       );
     });
+
+    it('debe recortar espacios en search y rechazar search mayor a 100 caracteres', async () => {
+      const dtoOk = plainToInstance(PaginacionDto, { search: '  Nike  ' });
+      expect(dtoOk.search).toBe('Nike');
+      expect((await validate(dtoOk)).length).toBe(0);
+
+      const dtoLargo = plainToInstance(PaginacionDto, { search: 'A'.repeat(101) });
+      const errors = await validate(dtoLargo);
+      expect(errors.find((e) => e.property === 'search')?.constraints?.maxLength).toBe(
+        'El término de búsqueda no puede superar los 100 caracteres',
+      );
+    });
+
+    it('debe transformar activa ("true"/"false") a booleano y rechazar valores inválidos', async () => {
+      const dtoTrue = plainToInstance(PaginacionDto, { activa: 'true' });
+      expect(dtoTrue.activa).toBe(true);
+      expect((await validate(dtoTrue)).length).toBe(0);
+
+      const dtoFalse = plainToInstance(PaginacionDto, { activa: 'false' });
+      expect(dtoFalse.activa).toBe(false);
+      expect((await validate(dtoFalse)).length).toBe(0);
+
+      const dtoInvalid = plainToInstance(PaginacionDto, { activa: 'invalido' });
+      const errors = await validate(dtoInvalid);
+      expect(errors.find((e) => e.property === 'activa')).toBeDefined();
+    });
   });
 
   describe('Integración con ValidationPipe global (@Type y @Max)', () => {

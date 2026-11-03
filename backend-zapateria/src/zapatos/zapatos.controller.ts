@@ -9,7 +9,6 @@ import {
   Query,
   ParseIntPipe,
 } from '@nestjs/common';
-import { ApiExcludeEndpoint } from '@nestjs/swagger';
 import { ZapatosService } from './zapatos.service.js';
 import { CreateZapatoDto } from './dto/create-zapato.dto.js';
 import { UpdateZapatoDto } from './dto/update-zapato.dto.js';
@@ -23,6 +22,7 @@ import {
   DocObtenerZapato,
   DocActualizarZapato,
   DocInactivarZapato,
+  DocEliminarZapato,
   DocActivarZapato,
 } from './decorators-swagger/swagger-zapatos.decorator.js';
 
@@ -80,7 +80,7 @@ export class ZapatosController {
   @Patch(':id/inactivar')
   @DocInactivarZapato()
   inactivar(@Param('id', ParseIntPipe) id: number) {
-    return this.zapatosService.remove(id);
+    return this.zapatosService.inactivar(id);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -92,10 +92,13 @@ export class ZapatosController {
     return this.zapatosService.activar(id);
   }
 
-  // Compatibilidad hacia atrás (excluido de Swagger para mostrar solo PATCH)
+  // ─────────────────────────────────────────────────────────────────────────
+  // DELETE /zapatos/:id — Borrado físico seguro (solo si el modelo no tiene talles)
+  // Para dar de baja un modelo con historial se usa PATCH /zapatos/:id/inactivar
+  // ─────────────────────────────────────────────────────────────────────────
   @Delete(':id')
-  @ApiExcludeEndpoint()
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.zapatosService.remove(id);
+  @DocEliminarZapato()
+  eliminar(@Param('id', ParseIntPipe) id: number) {
+    return this.zapatosService.eliminar(id);
   }
 }
