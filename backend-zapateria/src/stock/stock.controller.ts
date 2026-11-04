@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { StockService } from './stock.service.js';
 import { CreateStockDto } from './dto/create-stock.dto.js';
-import { PaginacionDto } from '../common/dto/paginacion.dto.js';
+import { FilterStockDto } from './dto/filter-stock.dto.js';
 import {
   DocStock,
   DocCrearStock,
@@ -33,16 +33,16 @@ export class StockController {
 
   @Get()
   @DocListarStock()
-  findAll(@Query() paginacionDto: PaginacionDto) {
-    return this.stockService.findAll(paginacionDto);
+  findAll(@Query() filterStockDto: FilterStockDto) {
+    return this.stockService.findAll(filterStockDto);
   }
 
-    // ───────────────────────────────────────────────────────────────────────────
+  // ───────────────────────────────────────────────────────────────────────────
   // GET /stock/modelo/:id_modelo — Busca talles y stock por modelo de zapato.
   // NOTA: Debe declararse ANTES de ':id'. Express evalúa las rutas de arriba hacia
   // abajo; las rutas específicas deben ir antes de los comodines genéricos como
   // ':id' para evitar que estos intercepten la petición por error.
-  // ─────────────────────────────────────────────────────────────────────────────
+  // ───────────────────────────────────────────────────────────────────────────
   @Get('modelo/:id_modelo')
   @DocObtenerStockPorModelo()
   findByModelo(@Param('id_modelo', ParseIntPipe) id_modelo: number) {

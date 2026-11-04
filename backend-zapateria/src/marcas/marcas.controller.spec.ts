@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { MarcasController } from './marcas.controller.js';
 import { MarcasService } from './marcas.service.js';
 import { CreateMarcaDto } from './dto/create-marca.dto.js';
@@ -8,7 +8,6 @@ import { PaginacionDto } from '../common/dto/paginacion.dto.js';
 
 describe('MarcasController (Unit Tests)', () => {
   let controller: MarcasController;
-  let service: MarcasService;
 
   const mockMarcasService = {
     create: vi.fn(),
@@ -32,7 +31,6 @@ describe('MarcasController (Unit Tests)', () => {
     }).compile();
 
     controller = module.get<MarcasController>(MarcasController);
-    service = module.get<MarcasService>(MarcasService);
   });
 
   afterEach(() => {

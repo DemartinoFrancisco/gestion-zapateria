@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test, expect } from '@playwright/test';
 
 /**
@@ -7,7 +10,98 @@ import { test, expect } from '@playwright/test';
  * 2. Inventario: Alta de nuevo talle con stock inicial en 0.
  * 3. Auditoría: Registro de ingreso de mercadería (+10 un.) -> Verificación de stock e historial.
  * 4. Control de Stock: Validación de egreso superior al stock disponible (bloqueo preventivo).
+ *
+ * Incluye hook `afterAll` de limpieza transaccional en MySQL para no dejar registros
+ * residuales (`E2E <timestamp>`) tras cada ejecución.
  */
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function loadBackendEnv() {
+  const envPath = path.resolve(__dirname, '../../backend-zapateria/.env');
+  const vars = {};
+  if (fs.existsSync(envPath)) {
+    const raw = fs.readFileSync(envPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      vars[key] = val;
+    }
+  }
+  return {
+    host: process.env.DB_HOST || vars.DB_HOST,
+    port: Number(process.env.DB_PORT || vars.DB_PORT || 3306),
+    user: process.env.DB_USER || vars.DB_USER,
+    password: process.env.DB_PASSWORD ?? vars.DB_PASSWORD ?? '',
+    database: process.env.DB_NAME || vars.DB_NAME,
+  };
+}
+
+async function cleanupE2ERecords({ nombreMarca, nombreCategoria }) {
+  const dbConfig = loadBackendEnv();
+  if (!dbConfig.host || !dbConfig.user || !dbConfig.database) return;
+
+  const mariadbPath = path.resolve(
+    __dirname,
+    '../../backend-zapateria/node_modules/mariadb/promise.js',
+  );
+  if (!fs.existsSync(mariadbPath)) return;
+
+  const mariadbMod = await import(pathToFileURL(mariadbPath).href);
+  const mariadb = mariadbMod.default ?? mariadbMod;
+
+  let conn;
+  try {
+    conn = await mariadb.createConnection({
+      ...dbConfig,
+      allowPublicKeyRetrieval: true,
+    });
+
+    await conn.query(
+      `DELETE mov FROM movimientos_stock mov
+       INNER JOIN inventario_talles inv ON mov.id_inventario = inv.id_inventario
+       INNER JOIN modelos_zapatos modz ON inv.id_modelo = modz.id_modelo
+       INNER JOIN marcas m ON modz.id_marca = m.id_marca
+       WHERE m.nombre_marca = ?`,
+      [nombreMarca],
+    );
+
+    await conn.query(
+      `DELETE inv FROM inventario_talles inv
+       INNER JOIN modelos_zapatos modz ON inv.id_modelo = modz.id_modelo
+       INNER JOIN marcas m ON modz.id_marca = m.id_marca
+       WHERE m.nombre_marca = ?`,
+      [nombreMarca],
+    );
+
+    await conn.query(
+      `DELETE modz FROM modelos_zapatos modz
+       INNER JOIN marcas m ON modz.id_marca = m.id_marca
+       WHERE m.nombre_marca = ?`,
+      [nombreMarca],
+    );
+
+    await conn.query('DELETE FROM marcas WHERE nombre_marca = ?', [nombreMarca]);
+    await conn.query('DELETE FROM categorias WHERE nombre_categoria = ?', [nombreCategoria]);
+  } catch (err) {
+    console.warn('Advertencia durante la limpieza post-E2E en MySQL:', err);
+  } finally {
+    if (conn) {
+      await conn.end();
+    }
+  }
+}
 
 test.describe.serial('Flujos Principales de Negocio (E2E)', () => {
   const timestamp = Date.now();
@@ -16,15 +110,18 @@ test.describe.serial('Flujos Principales de Negocio (E2E)', () => {
   const nombreModelo = `Modelo E2E ${timestamp}`;
   const tallePrueba = '42';
 
+  test.afterAll(async () => {
+    await cleanupE2ERecords({ nombreMarca, nombreCategoria });
+  });
+
   test('Flujo 1: Crear Marca -> Crear Categoría -> Crear Modelo con esa marca y categoría', async ({ page }) => {
     // 1. ARRANGE
     await page.goto('/marcas');
 
-    // Ajustar paginación a 100 para visibilizar registros creados aun existiendo datos previos
+    // Ajustar paginación a 100 tras finalizar la carga inicial para visibilizar registros nuevos
     const selectPaginacionMarcas = page.locator('select').first();
-    if (await selectPaginacionMarcas.isVisible()) {
-      await selectPaginacionMarcas.selectOption('100');
-    }
+    await expect(selectPaginacionMarcas).toBeEnabled();
+    await selectPaginacionMarcas.selectOption('100');
 
     // 2. ACT - Crear Marca
     await page.getByRole('button', { name: /nueva marca/i }).click();
@@ -40,9 +137,8 @@ test.describe.serial('Flujos Principales de Negocio (E2E)', () => {
     await page.goto('/categorias');
 
     const selectPaginacionCat = page.locator('select').first();
-    if (await selectPaginacionCat.isVisible()) {
-      await selectPaginacionCat.selectOption('100');
-    }
+    await expect(selectPaginacionCat).toBeEnabled();
+    await selectPaginacionCat.selectOption('100');
 
     await page.getByRole('button', { name: /nueva categoría/i }).click();
     const modalCat = page.locator('.fixed');

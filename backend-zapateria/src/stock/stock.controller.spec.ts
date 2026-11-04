@@ -1,13 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { StockController } from './stock.controller.js';
 import { StockService } from './stock.service.js';
 import { CreateStockDto } from './dto/create-stock.dto.js';
-import { PaginacionDto } from '../common/dto/paginacion.dto.js';
+import { FilterStockDto } from './dto/filter-stock.dto.js';
 
 describe('StockController (Unit Tests)', () => {
   let controller: StockController;
-  let service: StockService;
 
   const mockStockService = {
     create: vi.fn(),
@@ -29,7 +28,6 @@ describe('StockController (Unit Tests)', () => {
     }).compile();
 
     controller = module.get<StockController>(StockController);
-    service = module.get<StockService>(StockService);
   });
 
   afterEach(() => {
@@ -62,7 +60,7 @@ describe('StockController (Unit Tests)', () => {
   // ───────────────────────────────────────────────────────────────────────────
   it('debería invocar a service.findAll con los parámetros de paginación', async () => {
     // 1. ARRANGE
-    const paginacionDto: PaginacionDto = { page: 1, limit: 10 };
+    const filterDto: FilterStockDto = { page: 1, limit: 10, id_marca: 1 };
     const respuestaEsperada = {
       data: [{ id_inventario: 1, talle: 42, stock_actual: 5 }],
       meta: { total: 1, page: 1, lastPage: 1 },
@@ -70,11 +68,11 @@ describe('StockController (Unit Tests)', () => {
     mockStockService.findAll.mockResolvedValue(respuestaEsperada);
 
     // 2. ACT
-    const resultado = await controller.findAll(paginacionDto);
+    const resultado = await controller.findAll(filterDto);
 
     // 3. ASSERT
     expect(resultado).toEqual(respuestaEsperada);
-    expect(mockStockService.findAll).toHaveBeenCalledWith(paginacionDto);
+    expect(mockStockService.findAll).toHaveBeenCalledWith(filterDto);
   });
 
   // ───────────────────────────────────────────────────────────────────────────

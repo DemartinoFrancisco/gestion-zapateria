@@ -4,6 +4,7 @@ import {
   ApiOperation,
   ApiResponse,
   ApiQuery,
+  ApiParam,
   ApiBadRequestResponse,
 } from '@nestjs/swagger';
 
@@ -38,6 +39,18 @@ export function DocListarMarcas() {
         'Cantidad de resultados por página (tope máximo: 100, default: 20). Si supera 100, la solicitud será rechazada con 400 Bad Request.',
       type: Number,
     }),
+    ApiQuery({
+      name: 'search',
+      required: false,
+      description: 'Filtrar marcas por nombre parcial o ID exacto',
+      type: String,
+    }),
+    ApiQuery({
+      name: 'activa',
+      required: false,
+      description: 'Filtrar por estado activa (true = activas | false = inactivas | omitido = todas)',
+      type: Boolean,
+    }),
     ApiResponse({ status: 200, description: 'Listado paginado de marcas' }),
     ApiBadRequestResponse({
       description:
@@ -50,6 +63,7 @@ export function DocListarMarcas() {
 export function DocObtenerMarca() {
   return applyDecorators(
     ApiOperation({ summary: 'Obtener una marca por su ID' }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({ status: 200, description: 'Marca encontrada' }),
     ApiResponse({ status: 404, description: 'Marca no encontrada' }),
   );
@@ -59,6 +73,7 @@ export function DocObtenerMarca() {
 export function DocActualizarMarca() {
   return applyDecorators(
     ApiOperation({ summary: 'Actualizar el nombre de una marca' }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({ status: 200, description: 'Marca actualizada con éxito' }),
     ApiResponse({ status: 404, description: 'Marca no encontrada' }),
     ApiResponse({ status: 409, description: 'El nombre nuevo ya está en uso' }),
@@ -69,6 +84,7 @@ export function DocActualizarMarca() {
 export function DocEliminarMarca() {
   return applyDecorators(
     ApiOperation({ summary: 'Eliminar una marca (Hard Delete)' }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({ status: 200, description: 'Marca eliminada con éxito' }),
     ApiResponse({ status: 404, description: 'Marca no encontrada' }),
     ApiResponse({
@@ -83,8 +99,9 @@ export function DocInactivarZapatos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Inactivar todos los zapatos asociados a esta marca (marca_Activa: false)',
+        'Inactivar todos los zapatos asociados a esta marca (marca_activa: false)',
     }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({
       status: 200,
       description: 'Zapatos inactivados exitosamente',
@@ -98,8 +115,9 @@ export function DocActivarZapatos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Reactivar todos los zapatos asociados a esta marca (marca_Activa: true)',
+        'Reactivar todos los zapatos asociados a esta marca (marca_activa: true)',
     }),
+    ApiParam({ name: 'id', type: Number }),
     ApiResponse({ status: 200, description: 'Zapatos reactivados exitosamente' }),
     ApiResponse({ status: 404, description: 'Marca no encontrada' }),
   );

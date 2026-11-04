@@ -20,6 +20,7 @@ const mockPrismaService = {
   modelos_zapatos: {
     updateMany: vi.fn(),
   },
+  $transaction: vi.fn((cb) => cb(mockPrismaService)),
 };
 
 describe('MarcasService (Unit Tests)', () => {
@@ -133,6 +134,7 @@ describe('MarcasService (Unit Tests)', () => {
     const marcaExistente = { id_marca: idMarca, nombre_marca: 'Puma' };
 
     mockPrismaService.marcas.findUnique.mockResolvedValue(marcaExistente);
+    mockPrismaService.marcas.update.mockResolvedValue({ ...marcaExistente, activa: false });
     mockPrismaService.modelos_zapatos.updateMany.mockResolvedValue({ count: 5 });
 
     const resultado = await service.inactivarZapatos(idMarca);
@@ -141,9 +143,13 @@ describe('MarcasService (Unit Tests)', () => {
       message: `Zapatos asociados a la marca con id ${idMarca} inactivados con éxito`,
       zapatosInactivados: 5,
     });
+    expect(mockPrismaService.marcas.update).toHaveBeenCalledWith({
+      where: { id_marca: idMarca },
+      data: { activa: false },
+    });
     // ASERCIÓN CLAVE: se debe actualizar `marca_activa`, NO `activo`
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
-      where: { id_marca: idMarca },
+      where: { id_marca: idMarca, marca_activa: true },
       data: { marca_activa: false },
     });
   });
@@ -158,6 +164,7 @@ describe('MarcasService (Unit Tests)', () => {
     const marcaExistente = { id_marca: idMarca, nombre_marca: 'Puma' };
 
     mockPrismaService.marcas.findUnique.mockResolvedValue(marcaExistente);
+    mockPrismaService.marcas.update.mockResolvedValue({ ...marcaExistente, activa: true });
     mockPrismaService.modelos_zapatos.updateMany.mockResolvedValue({ count: 5 });
 
     const resultado = await service.activarZapatos(idMarca);
@@ -166,9 +173,13 @@ describe('MarcasService (Unit Tests)', () => {
       message: `Zapatos asociados a la marca con id ${idMarca} reactivados con éxito`,
       zapatosReactivados: 5,
     });
+    expect(mockPrismaService.marcas.update).toHaveBeenCalledWith({
+      where: { id_marca: idMarca },
+      data: { activa: true },
+    });
     // ASERCIÓN CLAVE: se debe restaurar `marca_activa`, NO sobreescribir `activo`
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
-      where: { id_marca: idMarca },
+      where: { id_marca: idMarca, marca_activa: false },
       data: { marca_activa: true },
     });
   });
@@ -196,10 +207,33 @@ describe('MarcasService (Unit Tests)', () => {
       },
     });
 
-    expect(mockPrismaService.marcas.count).toHaveBeenCalledTimes(1);
+    expect(mockPrismaService.marcas.count).toHaveBeenCalledWith({ where: {} });
     expect(mockPrismaService.marcas.findMany).toHaveBeenCalledWith({
+      where: {},
       skip: 10,
       take: 10,
+      orderBy: { id_marca: 'asc' },
+    });
+  });
+
+  it('debería filtrar marcas en servidor por texto o por ID numérico cuando se envía search', async () => {
+    mockPrismaService.marcas.count.mockResolvedValue(1);
+    mockPrismaService.marcas.findMany.mockResolvedValue([{ id_marca: 3, nombre_marca: 'Puma', activa: true }]);
+
+    await service.findAll({ page: 1, limit: 20, search: 'Pum' });
+    expect(mockPrismaService.marcas.findMany).toHaveBeenCalledWith({
+      where: { nombre_marca: { contains: 'Pum' } },
+      skip: 0,
+      take: 20,
+      orderBy: { id_marca: 'asc' },
+    });
+
+    await service.findAll({ page: 1, limit: 20, search: '3', activa: true });
+    expect(mockPrismaService.marcas.findMany).toHaveBeenLastCalledWith({
+      where: { OR: [{ nombre_marca: { contains: '3' } }, { id_marca: 3 }], activa: true },
+      skip: 0,
+      take: 20,
+      orderBy: { id_marca: 'asc' },
     });
   });
 
@@ -268,16 +302,35 @@ describe('MarcasService (Unit Tests)', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 11: update() cuando la marca no existe
+  // CASO 11: update() cuando la marca no existe (P2025)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería lanzar NotFoundException al intentar actualizar una marca inexistente', async () => {
-    // 1. ARRANGE: findUnique devuelve null
+  it('debería lanzar NotFoundException al intentar actualizar una marca inexistente (P2025)', async () => {
     const idInexistente = 999;
-    mockPrismaService.marcas.findUnique.mockResolvedValue(null);
+    mockPrismaService.marcas.update.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Record not found', {
+        code: 'P2025',
+        clientVersion: '7.0.0',
+      }),
+    );
 
-    // 2. ACT & 3. ASSERT: Debe fallar en la verificación previa de findOne
     await expect(service.update(idInexistente, { nombre_marca: 'Marca Fantasma' })).rejects.toThrow(NotFoundException);
-    expect(mockPrismaService.marcas.update).not.toHaveBeenCalled();
+    expect(mockPrismaService.marcas.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('debería lanzar NotFoundException en remove(), inactivarZapatos() y activarZapatos() si la marca no existe (P2025)', async () => {
+    const errorP2025 = new Prisma.PrismaClientKnownRequestError('Record not found', {
+      code: 'P2025',
+      clientVersion: '7.0.0',
+    });
+
+    mockPrismaService.marcas.delete.mockRejectedValueOnce(errorP2025);
+    await expect(service.remove(999)).rejects.toThrow(NotFoundException);
+
+    mockPrismaService.marcas.update.mockRejectedValueOnce(errorP2025);
+    await expect(service.inactivarZapatos(999)).rejects.toThrow(NotFoundException);
+
+    mockPrismaService.marcas.update.mockRejectedValueOnce(errorP2025);
+    await expect(service.activarZapatos(999)).rejects.toThrow(NotFoundException);
   });
 
   // ───────────────────────────────────────────────────────────────────────────

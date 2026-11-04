@@ -9,6 +9,7 @@ datasource db {
 model categorias {
   id_categoria     Int               @id @default(autoincrement())
   nombre_categoria String            @unique(map: "nombre_categoria") @db.VarChar(50)
+  activa           Boolean           @default(true)
   modelos_zapatos  modelos_zapatos[]
 }
 
@@ -26,6 +27,7 @@ model inventario_talles {
 model marcas {
   id_marca        Int               @id @default(autoincrement())
   nombre_marca    String            @unique(map: "nombre_marca") @db.VarChar(50)
+  activa          Boolean           @default(true)
   modelos_zapatos modelos_zapatos[]
 }
 
@@ -59,6 +61,7 @@ model movimientos_stock {
   inventario_talles inventario_talles      @relation(fields: [id_inventario], references: [id_inventario], onUpdate: NoAction, map: "movimientos_stock_ibfk_1")
 
   @@index([id_inventario], map: "id_inventario")
+  @@index([fecha_hora], map: "idx_movimientos_fecha_hora")
 }
 
 enum movimientos_stock_tipo {

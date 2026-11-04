@@ -1,5 +1,6 @@
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { Trim } from '../../common/transformers/trim.transformer.js';
 
 export class CreateCategoriaDto {
   @ApiProperty({
@@ -7,6 +8,7 @@ export class CreateCategoriaDto {
     example: 'Deportivo',
     maxLength: 50,
   })
+  @Trim()
   @IsString({ message: 'El nombre de la categoría debe ser un texto' })
   @IsNotEmpty({ message: 'El nombre de la categoría no puede estar vacío' })
   @MaxLength(50, {
@@ -14,4 +16,3 @@ export class CreateCategoriaDto {
   })
   nombre_categoria: string;
 }
-

@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CategoriasController } from './categorias.controller.js';
 import { CategoriasService } from './categorias.service.js';
 import { CreateCategoriaDto } from './dto/create-categoria.dto.js';
@@ -8,7 +8,6 @@ import { PaginacionDto } from '../common/dto/paginacion.dto.js';
 
 describe('CategoriasController (Unit Tests)', () => {
   let controller: CategoriasController;
-  let service: CategoriasService;
 
   const mockCategoriasService = {
     create: vi.fn(),
@@ -32,7 +31,6 @@ describe('CategoriasController (Unit Tests)', () => {
     }).compile();
 
     controller = module.get<CategoriasController>(CategoriasController);
-    service = module.get<CategoriasService>(CategoriasService);
   });
 
   afterEach(() => {

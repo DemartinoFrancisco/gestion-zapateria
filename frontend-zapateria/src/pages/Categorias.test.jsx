@@ -100,60 +100,80 @@ describe('Página Categorías', () => {
     expect(await screen.findByText('Sandalias')).toBeInTheDocument()
   })
 
-  it('filtra las categorías en tiempo real por nombre o ID y permite limpiar el buscador', async () => {
-    // 1. ARRANGE
+  it('filtra las categorías en el servidor por nombre o ID y permite limpiar el buscador', async () => {
     const user = userEvent.setup()
-    api.get.mockResolvedValueOnce({
-      data: {
-        data: [
-          { id_categoria: 10, nombre_categoria: 'Zapatillas' },
-          { id_categoria: 20, nombre_categoria: 'Mocasines' },
-        ],
-        meta: { total: 2, lastPage: 1 },
-      },
-    })
+    api.get
+      .mockResolvedValueOnce({
+        data: {
+          data: [
+            { id_categoria: 10, nombre_categoria: 'Zapatillas', activa: true },
+            { id_categoria: 20, nombre_categoria: 'Mocasines', activa: true },
+          ],
+          meta: { total: 2, lastPage: 1 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          data: [{ id_categoria: 10, nombre_categoria: 'Zapatillas', activa: true }],
+          meta: { total: 1, lastPage: 1 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          data: [
+            { id_categoria: 10, nombre_categoria: 'Zapatillas', activa: true },
+            { id_categoria: 20, nombre_categoria: 'Mocasines', activa: true },
+          ],
+          meta: { total: 2, lastPage: 1 },
+        },
+      })
 
     render(<Categorias />)
     expect(await screen.findByText('Zapatillas')).toBeInTheDocument()
     expect(screen.getByText('Mocasines')).toBeInTheDocument()
 
-    // 2. ACT
-    // Escribimos en el buscador
     const searchInput = screen.getByPlaceholderText(/Buscar categoría por nombre o por ID.../i)
     await user.type(searchInput, 'Zapat')
 
-    // 3. ASSERT
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith(
+        '/categorias?page=1&limit=10&search=Zapat',
+        expect.any(Object),
+      )
+    })
     expect(screen.getByText('Zapatillas')).toBeInTheDocument()
     expect(screen.queryByText('Mocasines')).not.toBeInTheDocument()
 
-    // ACT 2: Limpiamos la búsqueda con la cruz
     await user.click(screen.getByTitle('Limpiar búsqueda'))
 
-    // ASSERT 2: Ambas categorías vuelven a verse
+    expect(await screen.findByText('Mocasines')).toBeInTheDocument()
     expect(screen.getByText('Zapatillas')).toBeInTheDocument()
-    expect(screen.getByText('Mocasines')).toBeInTheDocument()
   })
 
   it('muestra mensaje informativo cuando el filtro de búsqueda no encuentra coincidencias', async () => {
-    // 1. ARRANGE
     const user = userEvent.setup()
-    api.get.mockResolvedValueOnce({
-      data: {
-        data: [{ id_categoria: 1, nombre_categoria: 'Zapatillas' }],
-        meta: { total: 1, lastPage: 1 },
-      },
-    })
+    api.get
+      .mockResolvedValueOnce({
+        data: {
+          data: [{ id_categoria: 1, nombre_categoria: 'Zapatillas', activa: true }],
+          meta: { total: 1, lastPage: 1 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          data: [],
+          meta: { total: 0, lastPage: 1 },
+        },
+      })
 
     render(<Categorias />)
     expect(await screen.findByText('Zapatillas')).toBeInTheDocument()
 
-    // 2. ACT
     const searchInput = screen.getByPlaceholderText(/Buscar categoría por nombre o por ID.../i)
     await user.type(searchInput, 'Inexistente')
 
-    // 3. ASSERT
     expect(
-      screen.getByText('No se encontraron categorías para "Inexistente".')
+      await screen.findByText('No se encontraron categorías para "Inexistente".')
     ).toBeInTheDocument()
   })
 
@@ -423,12 +443,14 @@ describe('Página Categorías', () => {
   })
 
   it('muestra toast de error si falla la inactivación o reactivación de zapatos', async () => {
-    // 1. ARRANGE
     const user = userEvent.setup()
     api.get.mockResolvedValueOnce({
       data: {
-        data: [{ id_categoria: 1, nombre_categoria: 'Botas' }],
-        meta: { total: 1, lastPage: 1 },
+        data: [
+          { id_categoria: 1, nombre_categoria: 'Botas', activa: true },
+          { id_categoria: 2, nombre_categoria: 'Ojotas', activa: false },
+        ],
+        meta: { total: 2, lastPage: 1 },
       },
     })
     api.patch.mockRejectedValueOnce({
@@ -440,15 +462,16 @@ describe('Página Categorías', () => {
 
     render(<Categorias />)
     expect(await screen.findByText('Botas')).toBeInTheDocument()
+    expect(screen.getByText('Ojotas')).toBeInTheDocument()
 
-    // 2. ACT (Inactivar con fallo)
+    // 2. ACT (Inactivar en la fila activa con fallo)
     await user.click(screen.getByRole('button', { name: /^inactivar$/i }))
     await user.click(screen.getByRole('button', { name: /sí, inactivar zapatos/i }))
 
     // 3. ASSERT
     expect(await screen.findByText('Error interno al inactivar modelos')).toBeInTheDocument()
 
-    // ACT 2 (Reactivar con fallo)
+    // ACT 2 (Reactivar en la fila inactiva con fallo)
     await user.click(screen.getByRole('button', { name: /^activar$/i }))
     await user.click(screen.getByRole('button', { name: /sí, reactivar zapatos/i }))
 
@@ -511,7 +534,7 @@ describe('Página Categorías', () => {
 
     // 3. ASSERT
     await waitFor(() => {
-      expect(api.get).toHaveBeenCalledWith('/categorias?page=2&limit=10')
+      expect(api.get).toHaveBeenCalledWith('/categorias?page=2&limit=10', expect.any(Object))
     })
     expect(await screen.findByText('Cat Pagina 2')).toBeInTheDocument()
   })
@@ -541,7 +564,7 @@ describe('Página Categorías', () => {
 
     // 3. ASSERT
     await waitFor(() => {
-      expect(api.get).toHaveBeenCalledWith('/categorias?page=1&limit=20')
+      expect(api.get).toHaveBeenCalledWith('/categorias?page=1&limit=20', expect.any(Object))
     })
   })
 
@@ -582,7 +605,7 @@ describe('Página Categorías', () => {
 
     // 3. ASSERT
     await waitFor(() => {
-      expect(api.get).toHaveBeenCalledWith('/categorias?page=1&limit=10')
+      expect(api.get).toHaveBeenCalledWith('/categorias?page=1&limit=10', expect.any(Object))
     })
   })
 })

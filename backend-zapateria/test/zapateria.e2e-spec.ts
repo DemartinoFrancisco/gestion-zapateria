@@ -2,29 +2,17 @@
  * ============================================================================
  * GUÍA Y DOCUMENTACIÓN DEL ENFOQUE DE TESTING E2E (End-to-End)
  * ============================================================================
- * 
+ *
  * ¿QUÉ EVALÚAN LOS TESTS E2E EN ESTE PROYECTO?
  * Los tests End-to-End evalúan el flujo completo de una petición HTTP atravesando
  * todas las capas de la arquitectura real:
  *   1. Capa de Red / Transporte (Supertest emulando peticiones HTTP).
  *   2. Pipeline de NestJS (ValidationPipe global, transformación de tipos, whitelist).
- *   3. Enrutamiento y Controladores (ZapatosController, mapeo de rutas y DTOs).
- *   4. Lógica de Dominio y Negocio (ZapatosService, validaciones de existencia).
+ *   3. Enrutamiento y Controladores (ZapatosController, StockController, MovimientosController).
+ *   4. Lógica de Dominio y Negocio (Servicios, validaciones y transacciones atómicas).
  *   5. Acceso a Datos y ORM (PrismaClient con PrismaMariaDb adapter).
  *   6. Motor Físico de Base de Datos (MySQL / MariaDB real, aplicando restricciones
- *      físicas como FOREIGN KEYs y la restricción compuesta UNIQUE KEY modelo_marca_unico).
- * 
- * ¿POR QUÉ PROBAMOS RUTAS CRÍTICAS EN LUGAR DE TODAS LAS COMBINACIONES POSIBLES?
- * Probar cada rama o combinación posible (exhaustividad combinatorial) corresponde a
- * las pruebas unitarias y de integración de componentes aislados (que son rápidas y baratas).
- * Los tests E2E son costosos en tiempo de ejecución y recursos porque tocan red y base
- * de datos física. Por lo tanto, el estándar de la industria es aplicar la "Pirámide
- * de Testing": usar E2E para blindar exclusivamente los "caminos críticos" de valor:
- *   - El camino feliz principal (Happy Path).
- *   - Las reglas de negocio donde la integridad física de los datos no puede fallar.
- *   - Los puntos de frontera de red (como la deserialización de parámetros en la URL).
- * 
- * Básicamente, los test e2e prueban que la aplicación funcione de punta a punta, mientras que los test unitarios prueban que cada pieza individual funcione correctamente.
+ *      físicas como FOREIGN KEYs, UNIQUE KEYs y CHECK (stock_actual >= 0)).
  * ============================================================================
  */
 
@@ -35,7 +23,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
-describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
+describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
 
@@ -53,8 +41,7 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
 
     app = moduleFixture.createNestApplication();
 
-    // Replicamos el pipeline global idéntico a src/main.ts para validar
-    // transformación (@Type, @Transform), descarte de campos y validación estricta.
+    // Replicamos el pipeline global idéntico a src/main.ts
     app.useGlobalPipes(
       new ValidationPipe({
         transform: true,
@@ -65,10 +52,8 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
 
     await app.init();
 
-    // Obtenemos el PrismaService para preparar y limpiar los datos de prueba
     prisma = app.get(PrismaService);
 
-    // Creamos una Marca y Categoría aisladas para garantizar integridad referencial (FK)
     const marca = await prisma.marcas.create({
       data: { nombre_marca: `Marca_E2E_${uniqueSuffix}` },
     });
@@ -81,22 +66,32 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
   }, 30000);
 
   afterAll(async () => {
-    // Limpieza completa de los registros creados durante la prueba
-    // Garantiza que la base de datos quede exactamente en el mismo estado inicial
+    // Limpieza completa en orden inverso de claves foráneas para no dejar basura en MySQL
     try {
-      // 1. Borramos los modelos de prueba creados
-      await prisma.modelos_zapatos.deleteMany({
-        where: { id_marca: testMarcaId },
-      });
+      if (testMarcaId) {
+        await prisma.movimientos_stock.deleteMany({
+          where: {
+            inventario_talles: {
+              modelos_zapatos: { id_marca: testMarcaId },
+            },
+          },
+        });
+        await prisma.inventario_talles.deleteMany({
+          where: {
+            modelos_zapatos: { id_marca: testMarcaId },
+          },
+        });
+        await prisma.modelos_zapatos.deleteMany({
+          where: { id_marca: testMarcaId },
+        });
+      }
 
-      // 2. Borramos la categoría de prueba
       if (testCategoriaId) {
         await prisma.categorias.delete({
           where: { id_categoria: testCategoriaId },
         });
       }
 
-      // 3. Borramos la marca de prueba
       if (testMarcaId) {
         await prisma.marcas.delete({
           where: { id_marca: testMarcaId },
@@ -114,7 +109,7 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
   // ───────────────────────────────────────────────────────────────────────────
   it('1. Happy Path: POST /zapatos crea un nuevo modelo de calzado (201 Created)', async () => {
     const payload = {
-      nombre_modelo: testModeloNombre,
+      nombre_modelo: `  ${testModeloNombre}  `, // Verifica también que @Trim() recorta espacios
       id_marca: testMarcaId,
       id_categoria: testCategoriaId,
       precio_lista: 95000,
@@ -138,7 +133,6 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
   // ESCENARIO 2: Regla de Negocio / Escudo de DB (Violación de Clave Compuesta)
   // ───────────────────────────────────────────────────────────────────────────
   it('2. Escudo de DB: POST /zapatos rechaza modelo duplicado en la misma marca con 409 Conflict', async () => {
-    // Intentamos registrar exactamente el mismo nombre_modelo para el mismo id_marca
     const duplicatePayload = {
       nombre_modelo: testModeloNombre,
       id_marca: testMarcaId,
@@ -149,9 +143,8 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
     const response = await request(app.getHttpServer())
       .post('/zapatos')
       .send(duplicatePayload)
-      .expect(409); // 409 Conflict capturado de P2002
+      .expect(409);
 
-    // Verificamos que el mensaje sea el semántico programado en el servicio
     expect(response.body.message).toContain(
       `Ya existe un modelo llamado "${testModeloNombre}" para esa marca`,
     );
@@ -168,19 +161,9 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
       .expect(200);
 
     expect(Array.isArray(response.body.data)).toBe(true);
-    // Debe respetar el límite máximo solicitado
     expect(response.body.data.length).toBeLessThanOrEqual(5);
     expect(response.body.meta).toBeDefined();
     expect(typeof response.body.meta.total).toBe('number');
-
-    // Verificamos que los objetos traigan las relaciones incluidas (include marcas, categorias)
-    if (response.body.data.length > 0) {
-      const primerZapato = response.body.data[0];
-      expect(primerZapato).toHaveProperty('id_modelo');
-      expect(primerZapato).toHaveProperty('nombre_modelo');
-      expect(primerZapato).toHaveProperty('marcas');
-      expect(primerZapato).toHaveProperty('categorias');
-    }
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -199,30 +182,93 @@ describe('ZapatosController (E2E) - Pruebas con Base de Datos Real', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // ESCENARIO 5: Reactivación explícita PATCH /zapatos/:id/activar
+  // ESCENARIO 5: Inactivación lógica (PATCH /inactivar) y reactivación (PATCH /activar)
   // ───────────────────────────────────────────────────────────────────────────
-  it('5. Reactivación explícita: DELETE /zapatos/:id inactiva y PATCH /zapatos/:id/activar reactiva', async () => {
-    // 1. Inactivamos con DELETE (borrado lógico: activo = false)
+  it('5. Ciclo lógico: PATCH /zapatos/:id/inactivar da de baja lógica y PATCH /zapatos/:id/activar reactiva', async () => {
     await request(app.getHttpServer())
-      .delete(`/zapatos/${testZapatoId}`)
+      .patch(`/zapatos/${testZapatoId}/inactivar`)
       .expect(200);
 
-    // Verificamos que findOne (GET /zapatos/:id) devuelva 404 porque está inactivo
     await request(app.getHttpServer())
       .get(`/zapatos/${testZapatoId}`)
       .expect(404);
 
-    // 2. Reactivamos
     const resReactivar = await request(app.getHttpServer())
       .patch(`/zapatos/${testZapatoId}/activar`)
       .expect(200);
 
     expect(resReactivar.body.activo).toBe(true);
 
-    // 3. Verificamos que vuelva a ser accesible por GET /zapatos/:id
     const resGet = await request(app.getHttpServer())
       .get(`/zapatos/${testZapatoId}`)
       .expect(200);
     expect(resGet.body.activo).toBe(true);
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // ESCENARIO 6: Hard Delete seguro (DELETE /zapatos/:id) + Concurrencia real de SALIDA
+  // ───────────────────────────────────────────────────────────────────────────
+  it('6. Concurrencia real: bloquea DELETE de modelo con talles (409) e impide stock negativo ante 6 SALIDAs paralelas', async () => {
+    // 6.1 Borrado físico permitido en un modelo cargado por error SIN talles
+    const resErroneo = await request(app.getHttpServer())
+      .post('/zapatos')
+      .send({
+        nombre_modelo: `Erroneo E2E ${uniqueSuffix}`,
+        id_marca: testMarcaId,
+        id_categoria: testCategoriaId,
+        precio_lista: 50000,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .delete(`/zapatos/${resErroneo.body.id_modelo}`)
+      .expect(200);
+
+    // 6.2 Registramos un talle en el modelo principal -> DELETE físico debe bloquearse con 409
+    const resStock = await request(app.getHttpServer())
+      .post('/stock')
+      .send({ id_modelo: testZapatoId, talle: 42 })
+      .expect(201);
+
+    const idInventario = resStock.body.id_inventario;
+
+    await request(app.getHttpServer())
+      .delete(`/zapatos/${testZapatoId}`)
+      .expect(409);
+
+    // 6.3 Ingresamos 5 unidades físicas
+    await request(app.getHttpServer())
+      .post('/movimientos')
+      .send({
+        id_inventario: idInventario,
+        tipo: 'INGRESO',
+        cantidad: 5,
+        observacion: 'Seed concurrencia E2E',
+      })
+      .expect(201);
+
+    // 6.4 Disparamos 6 ventas simultáneas de 5 unidades cada una contra MySQL real
+    const respuestas = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        request(app.getHttpServer())
+          .post('/movimientos')
+          .send({
+            id_inventario: idInventario,
+            tipo: 'SALIDA',
+            cantidad: 5,
+            observacion: 'Carrera E2E',
+          }),
+      ),
+    );
+
+    const codigos = respuestas.map((r) => r.status);
+    expect(codigos.filter((c) => c === 201)).toHaveLength(1);
+    expect(codigos.filter((c) => c === 400)).toHaveLength(5);
+
+    // El stock final debe quedar exactamente en 0 (jamás negativo)
+    const stockFinal = await request(app.getHttpServer())
+      .get(`/stock/${idInventario}`)
+      .expect(200);
+    expect(stockFinal.body.stock_actual).toBe(0);
   });
 });

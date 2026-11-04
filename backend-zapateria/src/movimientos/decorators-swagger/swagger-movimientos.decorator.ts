@@ -8,6 +8,7 @@ import {
   ApiBadRequestResponse,
 } from '@nestjs/swagger';
 import { movimientos_stock_tipo } from '@prisma/client';
+import { Movimiento } from '../entities/movimiento.entity.js';
 
 /* Documentación que usa la clase controller de movimientos para que swagger se pueda visualizar correctamente.*/
 
@@ -24,6 +25,7 @@ export function DocCrearMovimiento() {
     ApiResponse({
       status: 201,
       description: 'Movimiento registrado y stock actualizado con éxito',
+      type: Movimiento,
     }),
     ApiResponse({
       status: 400,
@@ -41,7 +43,7 @@ export function DocListarMovimientos() {
   return applyDecorators(
     ApiOperation({
       summary:
-        'Listar historial de movimientos con filtros opcionales y paginación',
+        'Listar historial de movimientos con filtros y paginación',
     }),
     ApiQuery({
       name: 'fechaDesde',
@@ -58,6 +60,48 @@ export function DocListarMovimientos() {
       required: false,
       enum: movimientos_stock_tipo,
       description: 'Tipo de movimiento (INGRESO o SALIDA)',
+    }),
+    ApiQuery({
+      name: 'id_marca',
+      required: false,
+      type: Number,
+      description: 'Filtrar por ID de marca (exacto)',
+    }),
+    ApiQuery({
+      name: 'marca',
+      required: false,
+      type: String,
+      description: 'Filtrar por nombre parcial de marca',
+    }),
+    ApiQuery({
+      name: 'id_categoria',
+      required: false,
+      type: Number,
+      description: 'Filtrar por ID de categoría (exacto)',
+    }),
+    ApiQuery({
+      name: 'categoria',
+      required: false,
+      type: String,
+      description: 'Filtrar por nombre parcial de categoría',
+    }),
+    ApiQuery({
+      name: 'id_modelo',
+      required: false,
+      type: Number,
+      description: 'Filtrar por ID de modelo de zapato (exacto)',
+    }),
+    ApiQuery({
+      name: 'search',
+      required: false,
+      type: String,
+      description: 'Filtrar por nombre parcial del modelo',
+    }),
+    ApiQuery({
+      name: 'id_inventario',
+      required: false,
+      type: Number,
+      description: 'Filtrar por ID de inventario (talle puntual de un modelo)',
     }),
     ApiQuery({
       name: 'page',
@@ -84,74 +128,6 @@ export function DocListarMovimientos() {
   );
 }
 
-export function DocFiltrarPorInventario() {
-  return applyDecorators(
-    ApiOperation({
-      summary:
-        'Listar movimientos de stock por ID de un registro específico de inventario (talle puntual de un modelo de zapato)',
-    }),
-    ApiParam({
-      name: 'id_inventario',
-      type: Number,
-    }),
-    ApiResponse({
-      status: 200,
-      description:
-        'Listado de movimientos asociados a ese registro(talle puntual de un modelo de zapato) de inventario',
-    }),
-  );
-}
-
-export function DocFiltrarPorModelo() {
-  return applyDecorators(
-    ApiOperation({
-      summary: 'Listar movimientos de stock por ID del modelo de zapato',
-    }),
-    ApiParam({
-      name: 'id_modelo',
-      type: Number,
-    }),
-    ApiResponse({
-      status: 200,
-      description:
-        'Listado de movimientos asociados a todos los talles del modelo',
-    }),
-  );
-}
-
-export function DocFiltrarPorMarca() {
-  return applyDecorators(
-    ApiOperation({
-      summary: 'Listar movimientos de stock por ID de marca',
-    }),
-    ApiParam({
-      name: 'id_marca',
-      type: Number,
-    }),
-    ApiResponse({
-      status: 200,
-      description: 'Listado de movimientos asociados a la marca especificada',
-    }),
-  );
-}
-
-export function DocFiltrarPorCategoria() {
-  return applyDecorators(
-    ApiOperation({
-      summary: 'Listar movimientos de stock por ID de categoría',
-    }),
-    ApiParam({
-      name: 'id_categoria',
-      type: Number,
-    }),
-    ApiResponse({
-      status: 200,
-      description:
-        'Listado de movimientos asociados a la categoría especificada',
-    }),
-  );
-}
-
 export function DocObtenerMovimiento() {
   return applyDecorators(
     ApiOperation({
@@ -164,6 +140,7 @@ export function DocObtenerMovimiento() {
     ApiResponse({
       status: 200,
       description: 'Detalle del movimiento encontrado',
+      type: Movimiento,
     }),
     ApiResponse({
       status: 404,

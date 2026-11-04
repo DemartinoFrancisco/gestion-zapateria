@@ -110,6 +110,25 @@ describe('Movimientos DTOs - Validaciones y Reglas de Negocio', () => {
       const err = errors.find((e) => e.property === 'fechaDesde');
       expect(err?.constraints?.isDateString).toContain('fechaDesde debe ser una fecha en formato ISO');
     });
+
+    it('debería validar filtros relacionales (id_marca, id_categoria, id_modelo, id_inventario) como enteros >= 1', async () => {
+      const dtoValido = plainToInstance(FilterMovimientosDto, {
+        id_marca: '1',
+        id_categoria: '2',
+        id_modelo: '3',
+        id_inventario: '4',
+      });
+      expect((await validate(dtoValido)).length).toBe(0);
+      expect(dtoValido.id_marca).toBe(1);
+
+      const dtoInvalido = plainToInstance(FilterMovimientosDto, {
+        id_marca: '0',
+        id_modelo: '1.5',
+      });
+      const errors = await validate(dtoInvalido);
+      expect(errors.find((e) => e.property === 'id_marca')).toBeDefined();
+      expect(errors.find((e) => e.property === 'id_modelo')).toBeDefined();
+    });
   });
 });
 

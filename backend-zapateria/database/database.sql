@@ -1,13 +1,18 @@
+CREATE DATABASE IF NOT EXISTS zapateria;
+USE zapateria;
+
 -- 1. Tabla de Marcas (Independiente)
 CREATE TABLE marcas (
     id_marca INT AUTO_INCREMENT PRIMARY KEY,
-    nombre_marca VARCHAR(50) NOT NULL UNIQUE
+    nombre_marca VARCHAR(50) NOT NULL UNIQUE,
+    activa BOOLEAN NOT NULL DEFAULT TRUE
 );
 
 -- 2. Tabla de Categorías (Independiente)
 CREATE TABLE categorias (
     id_categoria INT AUTO_INCREMENT PRIMARY KEY,
-    nombre_categoria VARCHAR(50) NOT NULL UNIQUE
+    nombre_categoria VARCHAR(50) NOT NULL UNIQUE,
+    activa BOOLEAN NOT NULL DEFAULT TRUE
 );
 
 -- 3. Tabla de Modelos (Depende de Marcas y Categorías)
@@ -29,7 +34,7 @@ CREATE TABLE inventario_talles (
     id_inventario INT AUTO_INCREMENT PRIMARY KEY,
     id_modelo INT NOT NULL,
     talle DECIMAL(4,1) NOT NULL,
-    stock_actual INT NOT NULL DEFAULT 0,
+    stock_actual INT NOT NULL DEFAULT 0 CONSTRAINT chk_stock_no_negativo CHECK (stock_actual >= 0),
     FOREIGN KEY (id_modelo) REFERENCES modelos_zapatos(id_modelo),
     UNIQUE (id_modelo, talle)
 );
@@ -42,7 +47,8 @@ CREATE TABLE movimientos_stock (
     cantidad INT NOT NULL CHECK (cantidad > 0),
     fecha_hora DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     observacion VARCHAR(255),
-    FOREIGN KEY (id_inventario) REFERENCES inventario_talles(id_inventario) ON DELETE RESTRICT
+    FOREIGN KEY (id_inventario) REFERENCES inventario_talles(id_inventario) ON DELETE RESTRICT,
+    INDEX idx_movimientos_fecha_hora (fecha_hora)
 );
 
 ALTER TABLE modelos_zapatos ADD UNIQUE KEY modelo_marca_unico (nombre_modelo, id_marca);

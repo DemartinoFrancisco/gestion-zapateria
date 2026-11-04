@@ -106,64 +106,83 @@ describe('Página Marcas', () => {
     expect(await screen.findByText('Puma')).toBeInTheDocument()
   })
 
-  it('filtra las marcas en tiempo real por nombre o ID y permite limpiar el buscador', async () => {
-    // 1. ARRANGE
+  it('filtra las marcas en el servidor por nombre o ID y permite limpiar el buscador', async () => {
     const user = userEvent.setup()
-    api.get.mockResolvedValueOnce({
-      data: {
-        data: [
-          { id_marca: 10, nombre_marca: 'Nike' },
-          { id_marca: 20, nombre_marca: 'Adidas' },
-        ],
-        meta: { total: 2, lastPage: 1 },
-      },
-    })
+    api.get
+      .mockResolvedValueOnce({
+        data: {
+          data: [
+            { id_marca: 10, nombre_marca: 'Nike', activa: true },
+            { id_marca: 20, nombre_marca: 'Adidas', activa: true },
+          ],
+          meta: { total: 2, lastPage: 1 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          data: [{ id_marca: 10, nombre_marca: 'Nike', activa: true }],
+          meta: { total: 1, lastPage: 1 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          data: [
+            { id_marca: 10, nombre_marca: 'Nike', activa: true },
+            { id_marca: 20, nombre_marca: 'Adidas', activa: true },
+          ],
+          meta: { total: 2, lastPage: 1 },
+        },
+      })
 
     render(<Marcas />)
     expect(await screen.findByText('Nike')).toBeInTheDocument()
     expect(screen.getByText('Adidas')).toBeInTheDocument()
 
-    // 2. ACT
-    // Escribimos "Nike" en el buscador
+    // Escribimos "Nike" en el buscador -> dispara búsqueda server-side tras el debounce
     const searchInput = screen.getByPlaceholderText(/Buscar marca por nombre o por ID.../i)
     await user.type(searchInput, 'Nike')
 
-    // 3. ASSERT
-    // Solo debe verse Nike, Adidas queda oculta
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith(
+        '/marcas?page=1&limit=10&search=Nike',
+        expect.any(Object),
+      )
+    })
     expect(screen.getByText('Nike')).toBeInTheDocument()
     expect(screen.queryByText('Adidas')).not.toBeInTheDocument()
 
-    // ACT 2: Limpiamos la búsqueda presionando el botón (X)
+    // Limpiamos la búsqueda presionando el botón (X)
     const clearButton = screen.getByTitle('Limpiar búsqueda')
     await user.click(clearButton)
 
-    // ASSERT 2: Ambas marcas vuelven a ser visibles
+    expect(await screen.findByText('Adidas')).toBeInTheDocument()
     expect(screen.getByText('Nike')).toBeInTheDocument()
-    expect(screen.getByText('Adidas')).toBeInTheDocument()
   })
 
   it('muestra mensaje informativo cuando el filtro de búsqueda no encuentra coincidencias', async () => {
-    // 1. ARRANGE
     const user = userEvent.setup()
-    api.get.mockResolvedValueOnce({
-      data: {
-        data: [{ id_marca: 1, nombre_marca: 'Nike' }],
-        meta: { total: 1, lastPage: 1 },
-      },
-    })
+    api.get
+      .mockResolvedValueOnce({
+        data: {
+          data: [{ id_marca: 1, nombre_marca: 'Nike', activa: true }],
+          meta: { total: 1, lastPage: 1 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          data: [],
+          meta: { total: 0, lastPage: 1 },
+        },
+      })
 
     render(<Marcas />)
     expect(await screen.findByText('Nike')).toBeInTheDocument()
 
-    // 2. ACT
-    // Buscamos un texto inexistente
     const searchInput = screen.getByPlaceholderText(/Buscar marca por nombre o por ID.../i)
     await user.type(searchInput, 'Inexistente')
 
-    // 3. ASSERT
-    // Comprobamos el mensaje en el DOM
     expect(
-      screen.getByText('No se encontraron marcas para "Inexistente".')
+      await screen.findByText('No se encontraron marcas para "Inexistente".')
     ).toBeInTheDocument()
   })
 
@@ -385,7 +404,7 @@ describe('Página Marcas', () => {
     // 3. ASSERT
     // Comprobamos que pidió la página 2 a la API
     await waitFor(() => {
-      expect(api.get).toHaveBeenCalledWith('/marcas?page=2&limit=10')
+      expect(api.get).toHaveBeenCalledWith('/marcas?page=2&limit=10', expect.any(Object))
     })
     expect(await screen.findByText('Marca Pagina 2')).toBeInTheDocument()
   })
@@ -516,11 +535,11 @@ describe('Página Marcas', () => {
   })
 
   it('muestra toast de error si falla la reactivación de zapatos', async () => {
-    // 1. ARRANGE
+    // 1. ARRANGE: La marca está inactiva para que muestre el único botón contextual "Activar"
     const user = userEvent.setup()
     api.get.mockResolvedValueOnce({
       data: {
-        data: [{ id_marca: 1, nombre_marca: 'Nike' }],
+        data: [{ id_marca: 1, nombre_marca: 'Nike', activa: false }],
         meta: { total: 1, lastPage: 1 },
       },
     })
@@ -530,6 +549,7 @@ describe('Página Marcas', () => {
 
     render(<Marcas />)
     expect(await screen.findByText('Nike')).toBeInTheDocument()
+    expect(screen.getByText('Inactiva')).toBeInTheDocument()
 
     // 2. ACT
     await user.click(screen.getByRole('button', { name: /^activar$/i }))
@@ -587,7 +607,7 @@ describe('Página Marcas', () => {
 
     // 2. ACT
     // Hacemos click en la cruz del toast
-    const closeToastButton = screen.getByRole('button', { name: '×' })
+    const closeToastButton = screen.getByRole('button', { name: /cerrar notificación/i })
     await user.click(closeToastButton)
 
     // 3. ASSERT
@@ -621,7 +641,7 @@ describe('Página Marcas', () => {
     // 3. ASSERT
     // Comprobamos que llamó a la API con limit=20
     await waitFor(() => {
-      expect(api.get).toHaveBeenCalledWith('/marcas?page=1&limit=20')
+      expect(api.get).toHaveBeenCalledWith('/marcas?page=1&limit=20', expect.any(Object))
     })
   })
 
@@ -663,7 +683,7 @@ describe('Página Marcas', () => {
     // 3. ASSERT
     // El sistema retrocede automáticamente a la página 1
     await waitFor(() => {
-      expect(api.get).toHaveBeenCalledWith('/marcas?page=1&limit=10')
+      expect(api.get).toHaveBeenCalledWith('/marcas?page=1&limit=10', expect.any(Object))
     })
   })
 })

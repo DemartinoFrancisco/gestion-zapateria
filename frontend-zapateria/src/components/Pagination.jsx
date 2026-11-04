@@ -2,7 +2,6 @@
  * Componente Reutilizable: Pagination
  * Unifica el diseño de paginación en todas las tablas del sistema.
  * - Selector "Mostrar X registros por página"
- * - Contador "Total: X registros"
  * - Botones "Anterior" y "Siguiente" con indicador "Página X de Y"
  */
 export default function Pagination({

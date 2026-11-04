@@ -45,6 +45,16 @@ describe('Categorias DTOs - Validaciones', () => {
       const err = errors.find((e) => e.property === 'nombre_categoria');
       expect(err?.constraints?.maxLength).toBe('El nombre de la categoría no puede tener más de 50 caracteres');
     });
+
+    it('debería recortar espacios con @Trim() y rechazar solo espacios', async () => {
+      const dtoOk = plainToInstance(CreateCategoriaDto, { nombre_categoria: '  Botas  ' });
+      expect(dtoOk.nombre_categoria).toBe('Botas');
+      expect((await validate(dtoOk)).length).toBe(0);
+
+      const dtoSoloEspacios = plainToInstance(CreateCategoriaDto, { nombre_categoria: '   ' });
+      const errors = await validate(dtoSoloEspacios);
+      expect(errors.find((e) => e.property === 'nombre_categoria')?.constraints?.isNotEmpty).toBeDefined();
+    });
   });
 
   describe('UpdateCategoriaDto', () => {

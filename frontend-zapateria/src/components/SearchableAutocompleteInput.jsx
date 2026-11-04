@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useId } from 'react';
 import api from '../api/axiosConfig';
 
 /**
  * Componente Reutilizable: SearchableAutocompleteInput
  * Input de texto con autocompletado en tiempo real,
- * limita las sugerencias desplegables a un máximo estricto de 3 resultados (o maxSuggestions)
+ * navegación por teclado (ArrowDown / ArrowUp / Enter / Escape),
+ * limita las sugerencias desplegables a un máximo estricto (3 por defecto)
  * y almacena el ID numérico correspondiente para la petición HTTP.
  */
 export default function SearchableAutocompleteInput({
@@ -33,9 +34,12 @@ export default function SearchableAutocompleteInput({
   const [isOpen, setIsOpen] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const containerRef = useRef(null);
   const debounceTimerRef = useRef(null);
   const abortControllerRef = useRef(null);
+  const listboxId = useId();
+  const inputId = useId();
 
   const fetchSuggestions = useCallback(
     async (queryText) => {
@@ -44,31 +48,40 @@ export default function SearchableAutocompleteInput({
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
-      abortControllerRef.current = new AbortController();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
       setLoadingSuggestions(true);
       try {
         const term = (queryText || '').trim();
         const params = {
-          limit: 100,
+          limit: maxSuggestions > 0 ? Math.max(maxSuggestions, 20) : 20,
           ...(queryParams || {}),
-          ...(term && endpoint.includes('/zapatos') ? { search: term } : {}),
+          ...(term ? { search: term } : {}),
         };
 
         const res = await api.get(endpoint, {
           params,
-          signal: abortControllerRef.current.signal,
+          signal: controller.signal,
         });
 
         const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
         const termLower = term.toLowerCase();
 
+        // Respaldo defensivo en caso de mocks locales que ignoren params.search o params.activa
+        const activeFiltered =
+          queryParams?.activa !== undefined
+            ? list.filter((item) => item?.activa === undefined || item.activa === queryParams.activa)
+            : list;
+
         const filtered = termLower
-          ? list.filter((item) => {
-              const nameVal = item[nameField] ? String(item[nameField]).toLowerCase() : '';
-              const idVal = item[idField] !== undefined ? String(item[idField]) : '';
-              const brandVal = item.marcas?.nombre_marca ? String(item.marcas.nombre_marca).toLowerCase() : '';
-              const catVal = item.categorias?.nombre_categoria ? String(item.categorias.nombre_categoria).toLowerCase() : '';
+          ? activeFiltered.filter((item) => {
+              const nameVal = item?.[nameField] ? String(item[nameField]).toLowerCase() : '';
+              const idVal = item?.[idField] !== undefined ? String(item[idField]) : '';
+              const brandVal = item?.marcas?.nombre_marca ? String(item.marcas.nombre_marca).toLowerCase() : '';
+              const catVal = item?.categorias?.nombre_categoria
+                ? String(item.categorias.nombre_categoria).toLowerCase()
+                : '';
               return (
                 nameVal.includes(termLower) ||
                 idVal.includes(termLower) ||
@@ -76,36 +89,42 @@ export default function SearchableAutocompleteInput({
                 catVal.includes(termLower)
               );
             })
-          : list;
+          : activeFiltered;
 
-        // Limitar a un máximo estricto de 3 sugerencias en el menú
-        const top3 = filtered.slice(0, maxSuggestions).map((item) => {
-          const formatted = formatOptionLabel ? formatOptionLabel(item) : item[nameField];
+        const topItems = filtered.slice(0, maxSuggestions).map((item) => {
+          const rawName = item?.[nameField] ?? '';
+          const formatted = formatOptionLabel ? formatOptionLabel(item) : rawName;
           return {
-            id: item[idField],
-            name: item[nameField],
+            id: item?.[idField],
+            name: String(rawName),
             displayLabel: formatted,
-            extra: item.marcas?.nombre_marca ? `Marca: ${item.marcas.nombre_marca}` : null,
+            extra: item?.marcas?.nombre_marca ? `Marca: ${item.marcas.nombre_marca}` : null,
             raw: item,
           };
         });
 
-        setSuggestions(top3);
+        if (abortControllerRef.current === controller) {
+          setSuggestions(topItems);
+          setHighlightedIndex(-1);
+        }
       } catch (err) {
         if (err.name !== 'CanceledError' && err.code !== 'ERR_CANCELED') {
           console.error(`Error al consultar sugerencias en ${endpoint}:`, err);
         }
       } finally {
-        setLoadingSuggestions(false);
+        if (abortControllerRef.current === controller) {
+          setLoadingSuggestions(false);
+        }
       }
     },
-    [endpoint, queryParams, disabled, idField, nameField, maxSuggestions, formatOptionLabel]
+    [endpoint, queryParams, disabled, idField, nameField, maxSuggestions, formatOptionLabel],
   );
 
   useEffect(() => {
     function handleClickOutside(event) {
       if (containerRef.current && !containerRef.current.contains(event.target)) {
         setIsOpen(false);
+        setHighlightedIndex(-1);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -164,6 +183,7 @@ export default function SearchableAutocompleteInput({
       if (onTextChange) onTextChange('');
     }
     setIsOpen(false);
+    setHighlightedIndex(-1);
   };
 
   const handleClear = (e) => {
@@ -171,6 +191,31 @@ export default function SearchableAutocompleteInput({
     if (onSelect) onSelect({ id: '', name: '', item: null });
     if (onTextChange) onTextChange('');
     setIsOpen(false);
+    setHighlightedIndex(-1);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      if (isOpen) {
+        e.stopPropagation();
+        setIsOpen(false);
+        setHighlightedIndex(-1);
+      }
+      return;
+    }
+
+    if (!isOpen || suggestions.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev < suggestions.length - 1 ? prev + 1 : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : suggestions.length - 1));
+    } else if (e.key === 'Enter' && highlightedIndex >= 0 && highlightedIndex < suggestions.length) {
+      e.preventDefault();
+      handleSelectOption(suggestions[highlightedIndex]);
+    }
   };
 
   return (
@@ -178,6 +223,7 @@ export default function SearchableAutocompleteInput({
       {label && (
         <div className="flex items-center justify-between mb-1">
           <label
+            htmlFor={inputId}
             className={
               labelClassName ||
               (size === 'sm'
@@ -197,18 +243,23 @@ export default function SearchableAutocompleteInput({
 
       <div className="relative">
         <input
+          id={inputId}
           type="text"
           autoComplete="off"
           disabled={disabled}
           value={disabled ? '' : textValue}
           placeholder={disabled ? disabledPlaceholder : placeholder}
+          aria-autocomplete="list"
+          aria-expanded={isOpen && !disabled}
+          aria-controls={isOpen && !disabled ? listboxId : undefined}
+          aria-activedescendant={
+            isOpen && highlightedIndex >= 0 && suggestions[highlightedIndex]
+              ? `${listboxId}-opt-${suggestions[highlightedIndex].id}`
+              : undefined
+          }
           onFocus={handleFocus}
           onChange={handleInputChange}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setIsOpen(false);
-            }
-          }}
+          onKeyDown={handleKeyDown}
           className={`w-full pl-3 pr-14 py-2 border rounded-lg text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 transition ${
             error
               ? 'border-red-500 focus:ring-red-200'
@@ -257,11 +308,17 @@ export default function SearchableAutocompleteInput({
         </div>
       </div>
 
-      {/* Menú Desplegable con un MÁXIMO de 3 sugerencias */}
+      {/* Menú Desplegable con un MÁXIMO de sugerencias */}
       {isOpen && !disabled && (
-        <div className="absolute z-50 mt-1 w-full bg-white rounded-lg shadow-xl border border-gray-200 max-h-56 overflow-y-auto py-1">
+        <div
+          id={listboxId}
+          role="listbox"
+          className="absolute z-50 mt-1 w-full bg-white rounded-lg shadow-xl border border-gray-200 max-h-56 overflow-y-auto py-1"
+        >
           {optionalLabel && (idValue || textValue) && (
             <div
+              role="option"
+              aria-selected={false}
               onClick={() => handleSelectOption(null)}
               className="px-3.5 py-1.5 text-xs cursor-pointer text-gray-500 hover:bg-gray-100 border-b border-gray-100 flex items-center justify-between transition-colors italic"
             >
@@ -282,21 +339,31 @@ export default function SearchableAutocompleteInput({
               {emptyMessage} "{textValue}"
             </div>
           ) : (
-            suggestions.map((opt) => {
+            suggestions.map((opt, idx) => {
+              const normalizedText = (textValue || '').trim().toLowerCase();
               const isSelected =
-                (idValue && String(opt.id) === String(idValue)) ||
-                (textValue &&
-                  (opt.name.toLowerCase() === textValue.trim().toLowerCase() ||
-                    opt.displayLabel?.toLowerCase() === textValue.trim().toLowerCase()));
+                Boolean(idValue && String(opt.id) === String(idValue)) ||
+                Boolean(
+                  normalizedText &&
+                    (opt.name?.toLowerCase() === normalizedText ||
+                      opt.displayLabel?.toLowerCase() === normalizedText),
+                );
+              const isHighlighted = idx === highlightedIndex;
 
               return (
                 <div
+                  id={`${listboxId}-opt-${opt.id}`}
+                  role="option"
+                  aria-selected={isSelected || isHighlighted}
                   key={opt.id}
                   onClick={() => handleSelectOption(opt)}
+                  onMouseEnter={() => setHighlightedIndex(idx)}
                   className={`px-3.5 py-2 text-xs cursor-pointer flex items-center justify-between transition-colors ${
                     isSelected
                       ? 'bg-blue-50 text-blue-700 font-semibold'
-                      : 'text-gray-700 hover:bg-gray-100'
+                      : isHighlighted
+                        ? 'bg-gray-100 text-gray-900'
+                        : 'text-gray-700 hover:bg-gray-100'
                   }`}
                 >
                   <div className="flex flex-col truncate pr-2">
@@ -330,4 +397,3 @@ export default function SearchableAutocompleteInput({
     </div>
   );
 }
-

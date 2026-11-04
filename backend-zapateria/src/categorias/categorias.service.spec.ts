@@ -17,6 +17,7 @@ const mockPrismaService = {
   modelos_zapatos: {
     updateMany: vi.fn(),
   },
+  $transaction: vi.fn((cb) => cb(mockPrismaService)),
 };
 
 describe('CategoriasService (Unit Tests)', () => {
@@ -142,6 +143,7 @@ describe('CategoriasService (Unit Tests)', () => {
     };
 
     mockPrismaService.categorias.findUnique.mockResolvedValue(categoriaExistente);
+    mockPrismaService.categorias.update.mockResolvedValue({ ...categoriaExistente, activa: false });
     mockPrismaService.modelos_zapatos.updateMany.mockResolvedValue({ count: 8 });
 
     const resultado = await service.inactivarZapatos(idCategoria);
@@ -150,9 +152,13 @@ describe('CategoriasService (Unit Tests)', () => {
       message: `Zapatos asociados a la categoría con id ${idCategoria} inactivados con éxito`,
       zapatosInactivados: 8,
     });
+    expect(mockPrismaService.categorias.update).toHaveBeenCalledWith({
+      where: { id_categoria: idCategoria },
+      data: { activa: false },
+    });
     // ASERCIÓN CLAVE: se debe actualizar `categoria_activa`, NO `activo`
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
-      where: { id_categoria: idCategoria },
+      where: { id_categoria: idCategoria, categoria_activa: true },
       data: { categoria_activa: false },
     });
   });
@@ -170,6 +176,7 @@ describe('CategoriasService (Unit Tests)', () => {
     };
 
     mockPrismaService.categorias.findUnique.mockResolvedValue(categoriaExistente);
+    mockPrismaService.categorias.update.mockResolvedValue({ ...categoriaExistente, activa: true });
     mockPrismaService.modelos_zapatos.updateMany.mockResolvedValue({ count: 8 });
 
     const resultado = await service.activarZapatos(idCategoria);
@@ -178,9 +185,13 @@ describe('CategoriasService (Unit Tests)', () => {
       message: `Zapatos asociados a la categoría con id ${idCategoria} reactivados con éxito`,
       zapatosReactivados: 8,
     });
+    expect(mockPrismaService.categorias.update).toHaveBeenCalledWith({
+      where: { id_categoria: idCategoria },
+      data: { activa: true },
+    });
     // ASERCIÓN CLAVE: se debe restaurar `categoria_activa`, NO sobreescribir `activo`
     expect(mockPrismaService.modelos_zapatos.updateMany).toHaveBeenCalledWith({
-      where: { id_categoria: idCategoria },
+      where: { id_categoria: idCategoria, categoria_activa: false },
       data: { categoria_activa: true },
     });
   });
@@ -208,10 +219,33 @@ describe('CategoriasService (Unit Tests)', () => {
       },
     });
 
-    expect(mockPrismaService.categorias.count).toHaveBeenCalledTimes(1);
+    expect(mockPrismaService.categorias.count).toHaveBeenCalledWith({ where: {} });
     expect(mockPrismaService.categorias.findMany).toHaveBeenCalledWith({
+      where: {},
       skip: 0,
       take: 10,
+      orderBy: { id_categoria: 'asc' },
+    });
+  });
+
+  it('debería filtrar categorías en servidor por texto o por ID numérico cuando se envía search', async () => {
+    mockPrismaService.categorias.count.mockResolvedValue(1);
+    mockPrismaService.categorias.findMany.mockResolvedValue([{ id_categoria: 2, nombre_categoria: 'Running', activa: true }]);
+
+    await service.findAll({ page: 1, limit: 20, search: 'Run' });
+    expect(mockPrismaService.categorias.findMany).toHaveBeenCalledWith({
+      where: { nombre_categoria: { contains: 'Run' } },
+      skip: 0,
+      take: 20,
+      orderBy: { id_categoria: 'asc' },
+    });
+
+    await service.findAll({ page: 1, limit: 20, search: '2', activa: true });
+    expect(mockPrismaService.categorias.findMany).toHaveBeenLastCalledWith({
+      where: { OR: [{ nombre_categoria: { contains: '2' } }, { id_categoria: 2 }], activa: true },
+      skip: 0,
+      take: 20,
+      orderBy: { id_categoria: 'asc' },
     });
   });
 
@@ -280,16 +314,35 @@ describe('CategoriasService (Unit Tests)', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // CASO 11: update() cuando la categoría no existe
+  // CASO 11: update() cuando la categoría no existe (P2025)
   // ───────────────────────────────────────────────────────────────────────────
-  it('debería lanzar NotFoundException al intentar actualizar una categoría inexistente', async () => {
-    // 1. ARRANGE
+  it('debería lanzar NotFoundException al intentar actualizar una categoría inexistente (P2025)', async () => {
     const idInexistente = 999;
-    mockPrismaService.categorias.findUnique.mockResolvedValue(null);
+    mockPrismaService.categorias.update.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Record not found', {
+        code: 'P2025',
+        clientVersion: '7.0.0',
+      }),
+    );
 
-    // 2. ACT & 3. ASSERT
     await expect(service.update(idInexistente, { nombre_categoria: 'Nueva' })).rejects.toThrow(NotFoundException);
-    expect(mockPrismaService.categorias.update).not.toHaveBeenCalled();
+    expect(mockPrismaService.categorias.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('debería lanzar NotFoundException en remove(), inactivarZapatos() y activarZapatos() si la categoría no existe (P2025)', async () => {
+    const errorP2025 = new Prisma.PrismaClientKnownRequestError('Record not found', {
+      code: 'P2025',
+      clientVersion: '7.0.0',
+    });
+
+    mockPrismaService.categorias.delete.mockRejectedValueOnce(errorP2025);
+    await expect(service.remove(999)).rejects.toThrow(NotFoundException);
+
+    mockPrismaService.categorias.update.mockRejectedValueOnce(errorP2025);
+    await expect(service.inactivarZapatos(999)).rejects.toThrow(NotFoundException);
+
+    mockPrismaService.categorias.update.mockRejectedValueOnce(errorP2025);
+    await expect(service.activarZapatos(999)).rejects.toThrow(NotFoundException);
   });
 
   // ───────────────────────────────────────────────────────────────────────────

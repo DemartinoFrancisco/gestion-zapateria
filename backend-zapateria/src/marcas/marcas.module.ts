@@ -5,7 +5,6 @@ import { MarcasController } from './marcas.controller.js';
 @Module({
   controllers: [MarcasController],
   providers: [MarcasService],
-  exports: [MarcasService],
 })
 export class MarcasModule {}
 

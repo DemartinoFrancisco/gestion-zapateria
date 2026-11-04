@@ -9,7 +9,8 @@ async function bootstrap() {
 
   // ── CORS ────────────────────────────────────────────────────────────────────
   // Permite que el frontend (React/Vue/etc.) haga peticiones a este backend.
-  // En producción, reemplazá FRONTEND_URL en el .env con la URL real del frontend.
+  // En producción, reemplazá FRONTEND_URL en el .env con la URL real del frontend
+  // (con esto el backend le dice explicitamente al navegador que conoce al front, y le permite hacerle peticiones).
   app.enableCors({
     origin: process.env.FRONTEND_URL ?? 'http://localhost:5173',
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
