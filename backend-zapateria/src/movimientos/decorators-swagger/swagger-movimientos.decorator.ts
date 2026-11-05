@@ -6,6 +6,7 @@ import {
   ApiParam,
   ApiQuery,
   ApiBadRequestResponse,
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 import { movimientos_stock_tipo } from '@prisma/client';
 import { Movimiento } from '../entities/movimiento.entity.js';
@@ -13,7 +14,7 @@ import { Movimiento } from '../entities/movimiento.entity.js';
 /* Documentación que usa la clase controller de movimientos para que swagger se pueda visualizar correctamente.*/
 
 export function DocMovimientos() {
-  return applyDecorators(ApiTags('Movimientos'));
+  return applyDecorators(ApiTags('Movimientos'), ApiBearerAuth());
 }
 
 export function DocCrearMovimiento() {

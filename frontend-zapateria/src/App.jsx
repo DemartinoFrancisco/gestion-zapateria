@@ -9,6 +9,10 @@ import {
   useLocation,
 } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary';
+import ProtectedRoute from './components/ProtectedRoute';
+import { AuthProvider } from './context/AuthContext';
+import { useAuth } from './hooks/useAuth';
+import Login from './pages/Login';
 
 const Zapatos = lazy(() => import('./pages/Zapatos'));
 const Stock = lazy(() => import('./pages/Stock'));
@@ -82,43 +86,75 @@ function NotFoundPage() {
 
 export function AppShell() {
   const location = useLocation();
+  const { user, logout } = useAuth();
 
   return (
     <div className="min-h-screen bg-gray-100 flex">
       {/* Menú de Navegación Lateral */}
       <nav
         aria-label="Navegación principal"
-        className="w-64 bg-gray-900 text-white min-h-screen p-4 shadow-lg shrink-0"
+        className="w-64 bg-gray-900 text-white min-h-screen p-4 shadow-lg shrink-0 flex flex-col justify-between"
       >
-        <h2 className="text-2xl font-bold mb-8 text-center border-b border-gray-700 pb-4">
-          Zapatería Admin
-        </h2>
-        <ul className="space-y-2">
-          {NAV_ITEMS.map(({ to, label, iconPath }) => (
-            <li key={to}>
-              <NavLink
-                to={to}
-                className={({ isActive }) =>
-                  `flex items-center gap-2 px-4 py-2.5 rounded-lg transition font-medium text-sm ${
-                    isActive
-                      ? 'bg-blue-600 text-white shadow'
-                      : 'text-gray-300 hover:bg-gray-800 hover:text-white'
-                  }`
-                }
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d={iconPath}
-                  />
-                </svg>
-                <span>{label}</span>
-              </NavLink>
-            </li>
-          ))}
-        </ul>
+        <div>
+          <h2 className="text-2xl font-bold mb-8 text-center border-b border-gray-700 pb-4">
+            Zapatería Admin
+          </h2>
+          <ul className="space-y-2">
+            {NAV_ITEMS.map(({ to, label, iconPath }) => (
+              <li key={to}>
+                <NavLink
+                  to={to}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2 px-4 py-2.5 rounded-lg transition font-medium text-sm ${
+                      isActive
+                        ? 'bg-blue-600 text-white shadow'
+                        : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                    }`
+                  }
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d={iconPath}
+                    />
+                  </svg>
+                  <span>{label}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Pie de sesión del usuario */}
+        <div className="border-t border-gray-700 pt-4 mt-6">
+          {user && (
+            <div className="px-3 mb-3">
+              <p className="text-xs text-gray-400 uppercase tracking-wider font-semibold">
+                Sesión activa
+              </p>
+              <p className="text-sm font-medium text-white truncate">
+                {user.nombre || user.username}
+              </p>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={logout}
+            className="w-full flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-gray-300 hover:bg-red-600 hover:text-white transition"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+              />
+            </svg>
+            <span>Cerrar sesión</span>
+          </button>
+        </div>
       </nav>
 
       {/* Contenido Principal donde se renderizan las pantallas */}
@@ -143,9 +179,21 @@ export function AppShell() {
 
 function App() {
   return (
-    <BrowserRouter>
-      <AppShell />
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route
+            path="/*"
+            element={
+              <ProtectedRoute>
+                <AppShell />
+              </ProtectedRoute>
+            }
+          />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
 

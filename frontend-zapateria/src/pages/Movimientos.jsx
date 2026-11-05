@@ -942,28 +942,28 @@ export default function Movimientos() {
       {/* 2. Tabla del Historial (Lectura e Inmutable) */}
       <div className="bg-white rounded-xl shadow-md border border-gray-200 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-center border-collapse">
             <thead className="bg-gray-800">
               <tr>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   ID Movimiento
                 </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Modelo
                 </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Talle
                 </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Tipo
                 </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Cantidad
                 </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Fecha/Hora
                 </th>
-                <th className="px-6 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Observación
                 </th>
               </tr>
@@ -1016,17 +1016,17 @@ export default function Movimientos() {
                   return (
                     <tr key={item.id_movimiento} className="hover:bg-gray-50 transition-colors">
                       {/* ID Movimiento */}
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      <td className="px-6 py-4 whitespace-nowrap text-center text-sm text-gray-500">
                         <span className="font-mono text-xs font-semibold px-2 py-1 bg-gray-100 text-gray-700 rounded border border-gray-200">
                           #{item.id_movimiento}
                         </span>
                       </td>
 
                       {/* Modelo */}
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">
-                        <div className="flex flex-col">
+                      <td className="px-6 py-4 whitespace-nowrap text-center text-sm text-gray-900 font-medium">
+                        <div className="flex flex-col items-center">
                           <span className="font-semibold text-gray-800">{nombreModelo}</span>
-                          <div className="flex items-center gap-1.5 text-xs text-gray-400">
+                          <div className="flex items-center justify-center gap-1.5 text-xs text-gray-400">
                             {nombreMarca && <span>Marca: {nombreMarca}</span>}
                             {nombreMarca && nombreCategoria && <span>•</span>}
                             {nombreCategoria && <span>{nombreCategoria}</span>}
@@ -1035,16 +1035,16 @@ export default function Movimientos() {
                       </td>
 
                       {/* Talle */}
-                      <td className="px-6 py-4 whitespace-nowrap text-sm">
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                      <td className="px-6 py-4 whitespace-nowrap text-center text-sm">
+                        <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
                           Talle {formatTalle(talleValor)}
                         </span>
                       </td>
 
                       {/* Tipo */}
-                      <td className="px-6 py-4 whitespace-nowrap text-sm">
+                      <td className="px-6 py-4 whitespace-nowrap text-center text-sm">
                         {esIngreso ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                          <span className="inline-flex items-center justify-center gap-1 min-w-24 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path
                                 strokeLinecap="round"
@@ -1056,7 +1056,7 @@ export default function Movimientos() {
                             INGRESO
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200">
+                          <span className="inline-flex items-center justify-center gap-1 min-w-24 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200">
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path
                                 strokeLinecap="round"
@@ -1071,7 +1071,7 @@ export default function Movimientos() {
                       </td>
 
                       {/* Cantidad */}
-                      <td className="px-6 py-4 whitespace-nowrap text-sm">
+                      <td className="px-6 py-4 whitespace-nowrap text-center text-sm">
                         {esIngreso ? (
                           <span className="text-emerald-600 font-bold text-base font-mono">
                             +{item.cantidad}
@@ -1084,7 +1084,7 @@ export default function Movimientos() {
                       </td>
 
                       {/* Fecha / Hora */}
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                      <td className="px-6 py-4 whitespace-nowrap text-center text-sm text-gray-600">
                         <span className="font-mono text-xs text-gray-700">
                           {formatFechaHora(item.fecha_hora)}
                         </span>
@@ -1092,7 +1092,7 @@ export default function Movimientos() {
 
                       {/* Observación */}
                       <td
-                        className="px-6 py-4 text-sm text-gray-600 max-w-[150px] truncate"
+                        className="px-6 py-4 text-center text-sm text-gray-600 max-w-[150px] truncate"
                         title={item.observacion || ''}
                       >
                         {item.observacion ? (

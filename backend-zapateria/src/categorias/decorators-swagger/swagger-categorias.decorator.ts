@@ -6,13 +6,14 @@ import {
   ApiQuery,
   ApiParam,
   ApiBadRequestResponse,
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 
 /* Documentación que usa la clase controller de categorías para que swagger se pueda visualizar correctamente.*/
 
 
 export function DocCategorias() {
-  return applyDecorators(ApiTags('Categorias'));
+  return applyDecorators(ApiTags('Categorias'), ApiBearerAuth());
 }
 
 export function DocCrearCategoria() {

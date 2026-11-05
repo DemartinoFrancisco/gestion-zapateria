@@ -52,3 +52,13 @@ CREATE TABLE movimientos_stock (
 );
 
 ALTER TABLE modelos_zapatos ADD UNIQUE KEY modelo_marca_unico (nombre_modelo, id_marca);
+
+-- 6. Tabla de Usuarios (Independiente)
+CREATE TABLE IF NOT EXISTS usuarios (
+    id_usuario INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    nombre VARCHAR(100) NOT NULL,
+    activo BOOLEAN NOT NULL DEFAULT TRUE,
+    fecha_creacion DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

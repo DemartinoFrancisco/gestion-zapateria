@@ -9,13 +9,14 @@ import {
   ApiNotFoundResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 
 /* Documentación que usa la clase controller de zapatos para que swagger se pueda visualizar correctamente.*/
 
 
 export function DocZapatos() {
-  return applyDecorators(ApiTags('Zapatos'));
+  return applyDecorators(ApiTags('Zapatos'), ApiBearerAuth());
 }
 
 

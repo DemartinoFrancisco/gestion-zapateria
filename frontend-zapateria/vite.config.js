@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     globals: true,
+    pool: 'forks',
     environment: 'jsdom',
     setupFiles: './src/test/setup.js',
     css: true,

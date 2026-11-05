@@ -32,6 +32,8 @@ async function bootstrap() {
     .setTitle('API Zapatería')
     .setDescription('Sistema de gestión de inventario para zapatería')
     .setVersion('1.0')
+    .addBearerAuth()
+    .addTag('Auth')
     .addTag('Zapatos')
     .addTag('Stock')
     .addTag('Movimientos')
@@ -43,7 +45,7 @@ async function bootstrap() {
   SwaggerModule.setup('api', app, document, {
     swaggerOptions: {
       tagsSorter: (a: any, b: any) => {
-        const order = ['Zapatos', 'Stock', 'Movimientos', 'Marcas', 'Categorias'];
+        const order = ['Auth', 'Zapatos', 'Stock', 'Movimientos', 'Marcas', 'Categorias'];
         const nameA = typeof a === 'string' ? a : (a && a.get ? a.get('name') : a && a.name ? a.name : String(a));
         const nameB = typeof b === 'string' ? b : (b && b.get ? b.get('name') : b && b.name ? b.name : String(b));
         let indexA = order.indexOf(nameA);

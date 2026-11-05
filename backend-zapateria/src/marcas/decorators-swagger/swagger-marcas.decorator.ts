@@ -6,11 +6,12 @@ import {
   ApiQuery,
   ApiParam,
   ApiBadRequestResponse,
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 
 /* Documentación que usa la clase controller de marcas para que swagger se pueda visualizar correctamente.*/
 export function DocMarcas() {
-  return applyDecorators(ApiTags('Marcas'));
+  return applyDecorators(ApiTags('Marcas'), ApiBearerAuth());
 }
 
 

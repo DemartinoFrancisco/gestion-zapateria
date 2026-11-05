@@ -68,3 +68,13 @@ enum movimientos_stock_tipo {
   INGRESO
   SALIDA
 }
+
+model usuarios {
+  id_usuario     Int      @id @default(autoincrement())
+  username       String   @unique(map: "username") @db.VarChar(50)
+  password_hash  String   @db.VarChar(255)
+  nombre         String   @db.VarChar(100)
+  activo         Boolean  @default(true)
+  fecha_creacion DateTime @default(now()) @db.DateTime(0)
+}
+

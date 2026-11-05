@@ -1017,25 +1017,25 @@ export default function Zapatos() {
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-800">
               <tr>
-                <th className="w-16 px-4 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="w-16 px-4 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   ID
                 </th>
-                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-4 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Modelo
                 </th>
-                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-4 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Marca
                 </th>
-                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-4 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Categoría
                 </th>
-                <th className="px-4 py-3.5 text-right text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="px-4 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Precio
                 </th>
                 <th className="w-28 px-3 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Estado
                 </th>
-                <th className="w-60 px-4 py-3.5 text-right text-xs font-semibold text-gray-100 uppercase tracking-wider">
+                <th className="w-64 px-4 py-3.5 text-center text-xs font-semibold text-gray-100 uppercase tracking-wider">
                   Acciones
                 </th>
               </tr>
@@ -1098,19 +1098,19 @@ export default function Zapatos() {
                   return (
                     <tr key={zapato.id_modelo} className="hover:bg-gray-50/80 transition-colors">
                       {/* ID */}
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-900 font-semibold">
+                      <td className="px-4 py-4 whitespace-nowrap text-center text-sm text-gray-900 font-semibold">
                         <span className="inline-block px-2 py-0.5 bg-gray-100 text-gray-700 rounded text-xs font-mono">
                           #{zapato.id_modelo}
                         </span>
                       </td>
 
                       {/* Nombre del Modelo */}
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-800 font-semibold">
+                      <td className="px-4 py-4 whitespace-nowrap text-center text-sm text-gray-800 font-semibold">
                         {zapato.nombre_modelo}
                       </td>
 
                       {/* Marca */}
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-600">
+                      <td className="px-4 py-4 whitespace-nowrap text-center text-sm text-gray-600">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800 border border-gray-200">
                           <svg className="w-3 h-3 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path
@@ -1125,7 +1125,7 @@ export default function Zapatos() {
                       </td>
 
                       {/* Categoría */}
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-gray-600">
+                      <td className="px-4 py-4 whitespace-nowrap text-center text-sm text-gray-600">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
                           <svg className="w-3 h-3 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path
@@ -1140,20 +1140,20 @@ export default function Zapatos() {
                       </td>
 
                       {/* Precio de Lista */}
-                      <td className="px-4 py-4 whitespace-nowrap text-sm text-right font-mono font-bold text-gray-900">
+                      <td className="px-4 py-4 whitespace-nowrap text-sm text-center font-mono font-bold text-gray-900">
                         {formatPrecio(zapato.precio_lista)}
                       </td>
 
                       {/* Estado */}
                       <td className="px-3 py-3 text-center text-xs">
                         {esEfectivamenteActivo ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                          <span className="inline-flex items-center justify-center gap-1 min-w-20 px-2.5 py-1 rounded-full font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                             Activo
                           </span>
                         ) : (
                           <div className="inline-flex flex-col items-center gap-0.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-medium bg-gray-100 text-gray-600 border border-gray-300 whitespace-nowrap">
+                            <span className="inline-flex items-center justify-center gap-1 min-w-20 px-2.5 py-1 rounded-full font-medium bg-gray-100 text-gray-600 border border-gray-300 whitespace-nowrap">
                               <span className="w-1.5 h-1.5 rounded-full bg-gray-400"></span>
                               Inactivo
                             </span>
@@ -1167,14 +1167,14 @@ export default function Zapatos() {
                       </td>
 
                       {/* Acciones */}
-                      <td className="px-4 py-4 whitespace-nowrap text-right text-sm">
-                      <div className="flex items-center justify-end gap-1.5">
+                      <td className="px-4 py-4 whitespace-nowrap text-center text-sm">
+                      <div className="flex items-center justify-center gap-1.5">
                         {/* Botón Editar (PATCH /zapatos/:id) */}
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(zapato)}
                           title="Editar modelo de zapato"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition cursor-pointer border border-blue-200"
+                          className="inline-flex items-center justify-center gap-1 w-20 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition cursor-pointer border border-blue-200"
                         >
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path
@@ -1194,7 +1194,7 @@ export default function Zapatos() {
                             onClick={() => handlePromptInactivar(zapato)}
                             disabled={isActionLoading}
                             title="Inactivar zapato (baja lógica)"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-md transition cursor-pointer border border-amber-200 disabled:opacity-50"
+                            className="inline-flex items-center justify-center gap-1 w-24 px-2.5 py-1.5 text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-md transition cursor-pointer border border-amber-200 disabled:opacity-50"
                           >
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path
@@ -1216,7 +1216,7 @@ export default function Zapatos() {
                                 ? 'Primero debés reactivar su marca/categoría o editar el zapato'
                                 : 'Reactivar zapato en el catálogo'
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md transition cursor-pointer border border-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="inline-flex items-center justify-center gap-1 w-24 px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md transition cursor-pointer border border-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path
@@ -1236,7 +1236,7 @@ export default function Zapatos() {
                           onClick={() => handlePromptEliminar(zapato)}
                           disabled={isActionLoading}
                           title="Eliminar físicamente si no tiene talles registrados"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-md transition cursor-pointer border border-red-200 disabled:opacity-50"
+                          className="inline-flex items-center justify-center gap-1 w-20 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-md transition cursor-pointer border border-red-200 disabled:opacity-50"
                         >
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path

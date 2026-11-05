@@ -45,6 +45,8 @@ function loadBackendEnv() {
     user: process.env.DB_USER || vars.DB_USER,
     password: process.env.DB_PASSWORD ?? vars.DB_PASSWORD ?? '',
     database: process.env.DB_NAME || vars.DB_NAME,
+    adminUser: process.env.INITIAL_ADMIN_USER || vars.INITIAL_ADMIN_USER,
+    adminPassword: process.env.INITIAL_ADMIN_PASSWORD || vars.INITIAL_ADMIN_PASSWORD,
   };
 }
 
@@ -112,6 +114,15 @@ test.describe.serial('Flujos Principales de Negocio (E2E)', () => {
 
   test.afterAll(async () => {
     await cleanupE2ERecords({ nombreMarca, nombreCategoria });
+  });
+
+  test.beforeEach(async ({ page }) => {
+    const { adminUser, adminPassword } = loadBackendEnv();
+    await page.goto('/login');
+    await page.getByLabel(/usuario/i).fill(adminUser);
+    await page.getByLabel(/contraseña/i).fill(adminPassword);
+    await page.getByRole('button', { name: /iniciar sesión/i }).click();
+    await expect(page).not.toHaveURL(/\/login/);
   });
 
   test('Flujo 1: Crear Marca -> Crear Categoría -> Crear Modelo con esa marca y categoría', async ({ page }) => {

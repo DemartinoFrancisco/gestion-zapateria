@@ -18,8 +18,10 @@ proyecto-stock/
 │   ├── database/
 │   │   └── database.sql               # Esquema completo de la base de datos MySQL
 │   ├── prisma/
-│   │   └── schema.prisma              # Modelo Prisma sincronizado con MySQL
+│   │   ├── schema.prisma              # Modelo Prisma sincronizado con MySQL
+│   │   └── seed.mjs                   # Script de inicialización de tabla y usuario administrador
 │   ├── src/
+│   │   ├── auth/                      # Autenticación JWT (12hs), hashing scrypt y Guard global
 │   │   ├── common/                    # Paginación compartida, @Trim(), parseBoolean
 │   │   ├── prisma/                    # PrismaService con validación fail-fast de entorno
 │   │   ├── marcas/                    # CRUD + estado propio (activa) + cascada a modelos
@@ -30,10 +32,11 @@ proyecto-stock/
 │   └── test/                          # Suite E2E con base real y prueba de concurrencia
 └── frontend-zapateria/
     ├── src/
-    │   ├── api/                       # Cliente Axios centralizado con timeout
-    │   ├── components/                # Autocomplete server-side, Pagination, Toast, ConfirmModal, ErrorBoundary
-    │   ├── hooks/                     # useToast
-    │   └── pages/                     # Zapatos, Stock, Movimientos y CatalogoPage (Marcas / Categorías)
+    │   ├── api/                       # Cliente Axios centralizado con interceptores JWT y 401
+    │   ├── components/                # Autocomplete server-side, Pagination, Toast, ConfirmModal, ProtectedRoute, ErrorBoundary
+    │   ├── context/                   # AuthContext (gestión de sesión de 12 horas)
+    │   ├── hooks/                     # useAuth, useToast
+    │   └── pages/                     # Login, Zapatos, Stock, Movimientos y CatalogoPage (Marcas / Categorías)
     └── test/                          # Suite E2E en navegador real (Playwright) con autolimpieza
 ```
 
@@ -88,12 +91,18 @@ DB_NAME=zapateria
 
 PORT=3000
 FRONTEND_URL=http://localhost:5173
+
+JWT_SECRET=reemplazar_por_una_clave_secreta_larga_y_segura
+INITIAL_ADMIN_USER=TU_USUARIO_ADMIN
+INITIAL_ADMIN_PASSWORD=TU_CONTRASEÑA_ADMIN
+INITIAL_ADMIN_NAME=Administrador
 ```
 
-Generar el cliente de Prisma e iniciar el servidor en modo desarrollo:
+Generar el cliente de Prisma, crear el usuario inicial configurado en `.env` e iniciar el servidor en modo desarrollo:
 
 ```bash
 npx prisma generate
+npm run seed
 npm run start:dev
 ```
 

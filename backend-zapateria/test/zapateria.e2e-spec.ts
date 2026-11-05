@@ -22,6 +22,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { hashPassword } from '../src/auth/utils/crypto.util.js';
 
 describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () => {
   let app: INestApplication;
@@ -31,8 +32,12 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
   let testMarcaId: number;
   let testCategoriaId: number;
   let testZapatoId: number;
+  let testUsuarioId: number;
+  let authToken: string;
   const uniqueSuffix = Date.now();
   const testModeloNombre = `Air Max E2E ${uniqueSuffix}`;
+  const testUsername = `user_e2e_${uniqueSuffix}`;
+  const testPassword = `pass_e2e_${uniqueSuffix}`;
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -53,6 +58,27 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
     await app.init();
 
     prisma = app.get(PrismaService);
+
+    const usuario = await prisma.usuarios.create({
+      data: {
+        username: testUsername,
+        password_hash: hashPassword(testPassword),
+        nombre: 'Usuario E2E',
+        activo: true,
+      },
+    });
+    testUsuarioId = usuario.id_usuario;
+
+    // Obtenemos un token JWT real iniciando sesión con el usuario de prueba
+    const loginRes = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({
+        username: testUsername,
+        password: testPassword,
+      })
+      .expect(200);
+
+    authToken = loginRes.body.access_token;
 
     const marca = await prisma.marcas.create({
       data: { nombre_marca: `Marca_E2E_${uniqueSuffix}` },
@@ -97,11 +123,24 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
           where: { id_marca: testMarcaId },
         });
       }
+
+      if (testUsuarioId) {
+        await prisma.usuarios.delete({
+          where: { id_usuario: testUsuarioId },
+        });
+      }
     } catch (error) {
       console.warn('Advertencia durante la limpieza E2E:', error);
     }
 
     await app.close();
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // ESCENARIO 0: Protección de Rutas con JWT (401 Unauthorized sin token)
+  // ───────────────────────────────────────────────────────────────────────────
+  it('0. Seguridad JWT: bloquea peticiones sin token con 401 Unauthorized', async () => {
+    await request(app.getHttpServer()).get('/zapatos').expect(401);
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -117,6 +156,7 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
 
     const response = await request(app.getHttpServer())
       .post('/zapatos')
+      .set('Authorization', `Bearer ${authToken}`)
       .send(payload)
       .expect(201);
 
@@ -142,6 +182,7 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
 
     const response = await request(app.getHttpServer())
       .post('/zapatos')
+      .set('Authorization', `Bearer ${authToken}`)
       .send(duplicatePayload)
       .expect(409);
 
@@ -157,6 +198,7 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
   it('3. Filtro de Red: GET /zapatos?page=1&limit=5 procesa y valida los query params en la URL (200 OK)', async () => {
     const response = await request(app.getHttpServer())
       .get('/zapatos')
+      .set('Authorization', `Bearer ${authToken}`)
       .query({ page: 1, limit: 5 })
       .expect(200);
 
@@ -172,6 +214,7 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
   it('4. Seguridad de Paginación: GET /zapatos?limit=150 es interceptado por ValidationPipe con 400 Bad Request', async () => {
     const response = await request(app.getHttpServer())
       .get('/zapatos')
+      .set('Authorization', `Bearer ${authToken}`)
       .query({ limit: 150 })
       .expect(400);
 
@@ -187,20 +230,24 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
   it('5. Ciclo lógico: PATCH /zapatos/:id/inactivar da de baja lógica y PATCH /zapatos/:id/activar reactiva', async () => {
     await request(app.getHttpServer())
       .patch(`/zapatos/${testZapatoId}/inactivar`)
+      .set('Authorization', `Bearer ${authToken}`)
       .expect(200);
 
     await request(app.getHttpServer())
       .get(`/zapatos/${testZapatoId}`)
+      .set('Authorization', `Bearer ${authToken}`)
       .expect(404);
 
     const resReactivar = await request(app.getHttpServer())
       .patch(`/zapatos/${testZapatoId}/activar`)
+      .set('Authorization', `Bearer ${authToken}`)
       .expect(200);
 
     expect(resReactivar.body.activo).toBe(true);
 
     const resGet = await request(app.getHttpServer())
       .get(`/zapatos/${testZapatoId}`)
+      .set('Authorization', `Bearer ${authToken}`)
       .expect(200);
     expect(resGet.body.activo).toBe(true);
   });
@@ -212,6 +259,7 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
     // 6.1 Borrado físico permitido en un modelo cargado por error SIN talles
     const resErroneo = await request(app.getHttpServer())
       .post('/zapatos')
+      .set('Authorization', `Bearer ${authToken}`)
       .send({
         nombre_modelo: `Erroneo E2E ${uniqueSuffix}`,
         id_marca: testMarcaId,
@@ -222,11 +270,13 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
 
     await request(app.getHttpServer())
       .delete(`/zapatos/${resErroneo.body.id_modelo}`)
+      .set('Authorization', `Bearer ${authToken}`)
       .expect(200);
 
     // 6.2 Registramos un talle en el modelo principal -> DELETE físico debe bloquearse con 409
     const resStock = await request(app.getHttpServer())
       .post('/stock')
+      .set('Authorization', `Bearer ${authToken}`)
       .send({ id_modelo: testZapatoId, talle: 42 })
       .expect(201);
 
@@ -234,11 +284,13 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
 
     await request(app.getHttpServer())
       .delete(`/zapatos/${testZapatoId}`)
+      .set('Authorization', `Bearer ${authToken}`)
       .expect(409);
 
     // 6.3 Ingresamos 5 unidades físicas
     await request(app.getHttpServer())
       .post('/movimientos')
+      .set('Authorization', `Bearer ${authToken}`)
       .send({
         id_inventario: idInventario,
         tipo: 'INGRESO',
@@ -252,6 +304,7 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
       Array.from({ length: 6 }, () =>
         request(app.getHttpServer())
           .post('/movimientos')
+          .set('Authorization', `Bearer ${authToken}`)
           .send({
             id_inventario: idInventario,
             tipo: 'SALIDA',
@@ -268,6 +321,7 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
     // El stock final debe quedar exactamente en 0 (jamás negativo)
     const stockFinal = await request(app.getHttpServer())
       .get(`/stock/${idInventario}`)
+      .set('Authorization', `Bearer ${authToken}`)
       .expect(200);
     expect(stockFinal.body.stock_actual).toBe(0);
   });

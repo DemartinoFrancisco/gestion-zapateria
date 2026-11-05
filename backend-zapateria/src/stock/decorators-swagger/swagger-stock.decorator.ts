@@ -6,12 +6,13 @@ import {
   ApiQuery,
   ApiParam,
   ApiBadRequestResponse,
+  ApiBearerAuth,
 } from '@nestjs/swagger';
 
 /* Documentación que usa la clase controller de stock para que swagger se pueda visualizar correctamente.*/
 
 export function DocStock() {
-  return applyDecorators(ApiTags('Stock'));
+  return applyDecorators(ApiTags('Stock'), ApiBearerAuth());
 }
 
 export function DocCrearStock() {
