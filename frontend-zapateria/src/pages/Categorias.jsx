@@ -1,8 +1,8 @@
-import CatalogoPage from './CatalogoPage';
+import CatalogoTemplate from '../components/templates/CatalogoTemplate';
 
 export default function Categorias() {
   return (
-    <CatalogoPage
+    <CatalogoTemplate
       endpoint="/categorias"
       idField="id_categoria"
       nameField="nombre_categoria"

@@ -89,15 +89,15 @@ export default function Login() {
           )}
 
           <div>
-            <label
-              htmlFor="username"
-              className="block text-sm font-semibold text-gray-700 mb-1.5"
-            >
-              Usuario
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="username" className="block text-sm font-semibold text-gray-700">
+                Usuario
+              </label>
+            </div>
             <input
               id="username"
               type="text"
+              maxLength={10}
               autoComplete="username"
               placeholder="Ingresá tu usuario"
               className={`w-full px-3.5 py-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 transition ${
@@ -106,35 +106,47 @@ export default function Login() {
                   : 'border-gray-300 focus:ring-blue-500 focus:border-blue-500'
               }`}
               {...register('username', {
-                validate: (val) =>
-                  Boolean(val && val.trim().length > 0) || 'Ingresá tu nombre de usuario',
+                validate: (val) => {
+                  const trimmed = val ? val.trim() : '';
+                  if (!trimmed) return 'Ingresá tu nombre de usuario';
+                  if (trimmed.length > 10) return 'El usuario puede tener máximo 10 caracteres';
+                  return true;
+                },
               })}
             />
-            {errors.username && (
+            {errors.username ? (
               <p className="mt-1 text-xs text-red-600 font-medium">{errors.username.message}</p>
+            ) : (
+              <p className="mt-1.5 text-xs text-gray-500">
+                Distingue mayúsculas y minúsculas (máximo 10 caracteres).
+              </p>
             )}
           </div>
 
           <div>
-            <label
-              htmlFor="password"
-              className="block text-sm font-semibold text-gray-700 mb-1.5"
-            >
-              Contraseña
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="password" className="block text-sm font-semibold text-gray-700">
+                Contraseña
+              </label>
+            </div>
             <div className="relative">
               <input
                 id="password"
                 type={showPassword ? 'text' : 'password'}
+                maxLength={10}
                 autoComplete="current-password"
                 placeholder="••••••••"
-                className={`w-full px-3.5 py-2.5 pr-10 border rounded-lg text-sm focus:outline-none focus:ring-2 transition ${
+                className={`w-full px-3.5 py-2.5 pr-16 border rounded-lg text-sm focus:outline-none focus:ring-2 transition ${
                   errors.password
                     ? 'border-red-400 focus:ring-red-500'
                     : 'border-gray-300 focus:ring-blue-500 focus:border-blue-500'
                 }`}
                 {...register('password', {
                   required: 'Ingresá tu contraseña',
+                  maxLength: {
+                    value: 10,
+                    message: 'La contraseña puede tener máximo 10 caracteres',
+                  },
                 })}
               />
               <button
@@ -146,8 +158,13 @@ export default function Login() {
                 {showPassword ? 'Ocultar' : 'Ver'}
               </button>
             </div>
-            {errors.password && (
+            {errors.password ? (
               <p className="mt-1 text-xs text-red-600 font-medium">{errors.password.message}</p>
+            ) : (
+              <p className="mt-1.5 text-xs text-gray-500 leading-relaxed">
+                Distingue mayúsculas y minúsculas. Requiere mínimo 1 mayúscula, 1 minúscula y 1
+                número (máx. 10 caracteres).
+              </p>
             )}
           </div>
 

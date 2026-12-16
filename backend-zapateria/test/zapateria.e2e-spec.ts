@@ -35,9 +35,10 @@ describe('Zapatería — Flujos Integrales & Concurrencia de Stock (E2E)', () =>
   let testUsuarioId: number;
   let authToken: string;
   const uniqueSuffix = Date.now();
+  const shortSuffix = String(uniqueSuffix).slice(-4);
   const testModeloNombre = `Air Max E2E ${uniqueSuffix}`;
-  const testUsername = `user_e2e_${uniqueSuffix}`;
-  const testPassword = `pass_e2e_${uniqueSuffix}`;
+  const testUsername = `UsrE2E${shortSuffix}`;
+  const testPassword = ` E2e${shortSuffix} `.trim();
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({

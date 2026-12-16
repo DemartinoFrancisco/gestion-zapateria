@@ -1,19 +1,19 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useForm } from 'react-hook-form';
-import api from '../api/axiosConfig';
-import Pagination from '../components/Pagination';
-import TotalIndicator from '../components/TotalIndicator';
-import Toast from '../components/Toast';
-import ConfirmModal from '../components/ConfirmModal';
-import { useToast } from '../hooks/useToast';
+import api from '../../api/axiosConfig';
+import Pagination from '../Pagination';
+import TotalIndicator from '../TotalIndicator';
+import Toast from '../Toast';
+import ConfirmModal from '../ConfirmModal';
+import { useToast } from '../../hooks/useToast';
 
 /**
- * Página genérica reutilizable para catálogos simples (Marcas y Categorías).
+ * Plantilla genérica reutilizable para catálogos simples (Marcas y Categorías).
  * - Búsqueda y paginación delegadas 100% al backend (sin filtrado sobre una sola página en memoria).
  * - Columna de estado propio (`activa`) con badge visual y UN único botón contextual (Inactivar / Activar).
  * - Protección contra respuestas fuera de orden (AbortController + secuencia incremental).
  */
-export default function CatalogoPage({
+export default function CatalogoTemplate({
   endpoint,
   idField,
   nameField,

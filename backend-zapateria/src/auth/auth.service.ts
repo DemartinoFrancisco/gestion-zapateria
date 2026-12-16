@@ -1,13 +1,68 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginDto } from './dto/login.dto.js';
-import { signJwt, verifyJwt, verifyPassword } from './utils/crypto.util.js';
+import { hashPassword, signJwt, verifyJwt, verifyPassword } from './utils/crypto.util.js';
 
 export const SESSION_DURATION_SECONDS = 12 * 60 * 60; // 12 horas
+export const PASSWORD_POLICY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{1,10}$/;
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   constructor(private readonly prisma: PrismaService) {}
+
+  async onModuleInit() {
+    if (typeof (this.prisma as any)?.$executeRawUnsafe !== 'function') {
+      return;
+    }
+
+    const username = process.env.INITIAL_ADMIN_USER?.trim();
+    const rawPassword = process.env.INITIAL_ADMIN_PASSWORD;
+
+    if (!username || !rawPassword) {
+      return;
+    }
+
+    if (username.length > 10 || !PASSWORD_POLICY_REGEX.test(rawPassword)) {
+      console.warn(
+        'Advertencia: INITIAL_ADMIN_USER o INITIAL_ADMIN_PASSWORD en .env no cumplen la política de formato (máx. 10 caracteres, contraseña con mayúscula, minúscula y número).',
+      );
+      return;
+    }
+
+    const nombre = process.env.INITIAL_ADMIN_NAME?.trim() || username;
+
+    try {
+      await this.prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS usuarios (
+          id_usuario INT AUTO_INCREMENT PRIMARY KEY,
+          username VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL UNIQUE,
+          password_hash VARCHAR(255) NOT NULL,
+          nombre VARCHAR(100) NOT NULL,
+          activo BOOLEAN NOT NULL DEFAULT TRUE,
+          fecha_creacion DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      const password_hash = hashPassword(rawPassword);
+
+      await this.prisma.usuarios.upsert({
+        where: { username },
+        update: {
+          password_hash,
+          nombre,
+          activo: true,
+        },
+        create: {
+          username,
+          password_hash,
+          nombre,
+          activo: true,
+        },
+      });
+    } catch (error) {
+      console.warn('No se pudo sincronizar el usuario inicial desde .env:', error);
+    }
+  }
 
   private getJwtSecret(): string {
     const secret = process.env.JWT_SECRET?.trim();
@@ -20,9 +75,13 @@ export class AuthService {
   }
 
   async login(loginDto: LoginDto) {
-    const usuario = await this.prisma.usuarios.findUnique({
+    const candidato = await this.prisma.usuarios.findUnique({
       where: { username: loginDto.username },
     });
+
+    // Comparación estricta case-sensitive sobre el nombre de usuario
+    const usuario =
+      candidato && candidato.username === loginDto.username ? candidato : null;
 
     if (!usuario) {
       const usuariosActivos = await this.prisma.usuarios.findMany({

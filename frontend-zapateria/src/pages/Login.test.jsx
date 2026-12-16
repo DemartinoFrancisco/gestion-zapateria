@@ -24,7 +24,7 @@ describe('Autenticación y Login', () => {
     localStorage.clear();
   });
 
-  it('redirige a /login cuando se intenta acceder a una ruta protegida sin sesión', () => {
+  it('redirige a /login cuando se intenta acceder a una ruta protegida sin sesión y muestra las aclaraciones de formato', () => {
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/zapatos']}>
@@ -44,6 +44,11 @@ describe('Autenticación y Login', () => {
     );
 
     expect(screen.getByRole('button', { name: /iniciar sesión/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/usuario/i)).toHaveAttribute('maxLength', '10');
+    expect(screen.getByLabelText(/contraseña/i)).toHaveAttribute('maxLength', '10');
+    expect(
+      screen.getByText(/requiere mínimo 1 mayúscula, 1 minúscula y 1 número/i),
+    ).toBeInTheDocument();
     expect(screen.queryByText('Panel Privado')).not.toBeInTheDocument();
   });
 
@@ -53,7 +58,7 @@ describe('Autenticación y Login', () => {
       data: {
         access_token: 'fake-jwt-token',
         expires_in: 43200,
-        usuario: { id_usuario: 1, username: 'admin_test', nombre: 'Admin Test' },
+        usuario: { id_usuario: 1, username: 'AdminTest', nombre: 'Admin Test' },
       },
     });
 
@@ -75,22 +80,22 @@ describe('Autenticación y Login', () => {
       </AuthProvider>,
     );
 
-    await user.type(screen.getByLabelText(/usuario/i), 'admin_test');
-    await user.type(screen.getByLabelText(/contraseña/i), 'clave_secreta');
+    await user.type(screen.getByLabelText(/usuario/i), 'AdminTest');
+    await user.type(screen.getByLabelText(/contraseña/i), 'Clave123');
     await user.click(screen.getByRole('button', { name: /iniciar sesión/i }));
 
     expect(api.post).toHaveBeenCalledWith('/auth/login', {
-      username: 'admin_test',
-      password: 'clave_secreta',
+      username: 'AdminTest',
+      password: 'Clave123',
     });
     expect(await screen.findByText('Catálogo Protegido')).toBeInTheDocument();
   });
 
-  it('muestra alerta de error si las credenciales son incorrectas', async () => {
+  it('muestra alerta de error específica si las credenciales son incorrectas', async () => {
     const user = userEvent.setup();
     api.post.mockRejectedValueOnce({
       response: {
-        data: { message: 'Usuario o contraseña incorrectos' },
+        data: { message: 'Contraseña incorrecta' },
       },
     });
 
@@ -102,12 +107,12 @@ describe('Autenticación y Login', () => {
       </AuthProvider>,
     );
 
-    await user.type(screen.getByLabelText(/usuario/i), 'admin_test');
-    await user.type(screen.getByLabelText(/contraseña/i), 'incorrecta');
+    await user.type(screen.getByLabelText(/usuario/i), 'AdminTest');
+    await user.type(screen.getByLabelText(/contraseña/i), 'Mal123');
     await user.click(screen.getByRole('button', { name: /iniciar sesión/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Usuario o contraseña incorrectos',
+      'Contraseña incorrecta',
     );
   });
 });

@@ -1,8 +1,8 @@
-import CatalogoPage from './CatalogoPage';
+import CatalogoTemplate from '../components/templates/CatalogoTemplate';
 
 export default function Marcas() {
   return (
-    <CatalogoPage
+    <CatalogoTemplate
       endpoint="/marcas"
       idField="id_marca"
       nameField="nombre_marca"

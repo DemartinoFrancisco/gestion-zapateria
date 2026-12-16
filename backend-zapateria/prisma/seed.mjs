@@ -3,6 +3,8 @@ import { randomBytes, scryptSync } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 
+const PASSWORD_POLICY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{1,10}$/;
+
 function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
   const derivedKey = scryptSync(password, salt, 64).toString('hex');
@@ -29,6 +31,18 @@ async function main() {
     );
   }
 
+  if (username.length > 10) {
+    throw new Error(
+      'INITIAL_ADMIN_USER no puede superar los 10 caracteres.',
+    );
+  }
+
+  if (!PASSWORD_POLICY_REGEX.test(rawPassword)) {
+    throw new Error(
+      'INITIAL_ADMIN_PASSWORD debe tener máximo 10 caracteres e incluir al menos 1 mayúscula, 1 minúscula y 1 número.',
+    );
+  }
+
   const nombre = process.env.INITIAL_ADMIN_NAME?.trim() || username;
 
   const adapter = new PrismaMariaDb({
@@ -49,7 +63,7 @@ async function main() {
     await prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS usuarios (
         id_usuario INT AUTO_INCREMENT PRIMARY KEY,
-        username VARCHAR(50) NOT NULL UNIQUE,
+        username VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL UNIQUE,
         password_hash VARCHAR(255) NOT NULL,
         nombre VARCHAR(100) NOT NULL,
         activo BOOLEAN NOT NULL DEFAULT TRUE,
