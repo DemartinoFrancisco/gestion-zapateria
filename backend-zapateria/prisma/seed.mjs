@@ -3,6 +3,10 @@ import { randomBytes, scryptSync } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 
+// Reglas de creación de usuarios administradores (configurados en .env):
+// - INITIAL_ADMIN_USER: distingue mayúsculas y minúsculas (utf8mb4_bin), máximo 10 caracteres.
+// - INITIAL_ADMIN_PASSWORD: distingue mayúsculas y minúsculas, mínimo 1 mayúscula,
+//   1 minúscula y 1 número, máximo 10 caracteres.
 const PASSWORD_POLICY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{1,10}$/;
 
 function hashPassword(password) {

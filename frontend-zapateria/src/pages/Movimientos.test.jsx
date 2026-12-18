@@ -1083,4 +1083,130 @@ describe('Página Movimientos', () => {
       await screen.findByText('Fallo al consultar movimientos')
     ).toBeInTheDocument()
   })
+
+  it('en Ingreso filtra solo activos y en Egreso permite vender marcas, categorías y modelos inactivos limpiándolos al volver a Ingreso', async () => {
+    const user = userEvent.setup()
+    const marcasConInactiva = [
+      { id_marca: 1, nombre_marca: 'Nike', activa: false },
+      { id_marca: 2, nombre_marca: 'Adidas', activa: true },
+    ]
+    const categoriasConInactiva = [
+      { id_categoria: 10, nombre_categoria: 'Running', activa: true },
+      { id_categoria: 20, nombre_categoria: 'Temporada Vieja', activa: false },
+    ]
+    const zapatosConInactivo = [
+      {
+        id_modelo: 1,
+        nombre_modelo: 'Air Max 90',
+        id_marca: 1,
+        id_categoria: 10,
+        activo: true,
+        marca_activa: false,
+        categoria_activa: true,
+        marcas: { id_marca: 1, nombre_marca: 'Nike' },
+        categorias: { id_categoria: 10, nombre_categoria: 'Running' },
+      },
+      {
+        id_modelo: 2,
+        nombre_modelo: 'Superstar',
+        id_marca: 2,
+        id_categoria: 10,
+        activo: true,
+        marca_activa: true,
+        categoria_activa: true,
+        marcas: { id_marca: 2, nombre_marca: 'Adidas' },
+        categorias: { id_categoria: 10, nombre_categoria: 'Running' },
+      },
+    ]
+
+    setupApiMocks({
+      marcas: marcasConInactiva,
+      categorias: categoriasConInactiva,
+      zapatos: zapatosConInactivo,
+    })
+    api.post.mockResolvedValueOnce({
+      data: { id_movimiento: 200, tipo: 'SALIDA', cantidad: 1 },
+    })
+
+    render(<Movimientos />)
+    await waitForMovimientosLoaded()
+
+    await user.click(screen.getByRole('button', { name: /registrar movimiento/i }))
+    const modal = screen.getByRole('heading', { name: /registrar movimiento/i }).closest('.fixed')
+
+    const modalMarca = within(modal).getByPlaceholderText('Ej: Nike, Adidas...')
+    const modalCat = within(modal).getByPlaceholderText('Ej: Running, Casual...')
+
+    // 1. En modo Ingreso (por defecto), consulta solo marcas, categorías y modelos activos
+    api.get.mockClear()
+    await user.click(modalMarca)
+    await within(modal).findByText('Adidas')
+    expect(within(modal).queryByText(/Nike/)).not.toBeInTheDocument()
+    expect(api.get).toHaveBeenCalledWith(
+      '/marcas',
+      expect.objectContaining({ params: expect.objectContaining({ activa: true }) })
+    )
+
+    await user.click(modalCat)
+    await within(modal).findByText('Running', { selector: 'span.truncate' })
+    expect(within(modal).queryByText(/Temporada Vieja/)).not.toBeInTheDocument()
+    expect(api.get).toHaveBeenCalledWith(
+      '/categorias',
+      expect.objectContaining({ params: expect.objectContaining({ activa: true }) })
+    )
+
+    await user.click(within(modal).getByText('Running', { selector: 'span.truncate' }))
+    const modalModelo = within(modal).getByPlaceholderText('Buscar modelo por nombre...')
+    await user.click(modalModelo)
+    await within(modal).findByText('Superstar - Adidas')
+    expect(api.get).toHaveBeenCalledWith(
+      '/zapatos',
+      expect.objectContaining({ params: expect.objectContaining({ activo: true }) })
+    )
+
+    // 2. Al cambiar a Egreso (SALIDA), incluye inactivos con su etiqueta y sin filtro activa/activo
+    await user.click(within(modal).getByRole('button', { name: /egreso/i }))
+    expect(
+      within(modal).getByText(/incluye marcas, categorías y modelos inactivos/i)
+    ).toBeInTheDocument()
+
+    api.get.mockClear()
+    await user.click(modalMarca)
+    await within(modal).findByText('Nike (Inactiva)')
+    const llamadaMarcasSalida = api.get.mock.calls.find(([url]) => url === '/marcas')
+    expect(llamadaMarcasSalida?.[1]?.params?.activa).toBeUndefined()
+
+    await user.click(within(modal).getByText('Nike (Inactiva)'))
+    await user.click(modalModelo)
+    await within(modal).findByText('Air Max 90 - Nike (Inactivo)')
+    const llamadaZapatosSalida = api.get.mock.calls.find(([url]) => url === '/zapatos')
+    expect(llamadaZapatosSalida?.[1]?.params?.activo).toBeUndefined()
+
+    await user.click(within(modal).getByText('Air Max 90 - Nike (Inactivo)'))
+    await within(modal).findByRole('option', { name: /Talle 42/i })
+
+    // 3. Si vuelve a Ingreso con marca y modelo inactivos seleccionados, se limpian automáticamente
+    await user.click(within(modal).getByRole('button', { name: /ingreso/i }))
+    expect(modalMarca).toHaveValue('')
+    expect(modalModelo).toHaveValue('')
+
+    // 4. Vuelve a Egreso y registra la SALIDA exitosamente sobre el modelo de marca inactiva
+    await user.click(within(modal).getByRole('button', { name: /egreso/i }))
+    await user.click(modalMarca)
+    await user.click(await within(modal).findByText('Nike (Inactiva)'))
+    await user.click(within(modal).getByPlaceholderText('Buscar modelo por nombre...'))
+    await user.click(await within(modal).findByText('Air Max 90 - Nike (Inactivo)'))
+    await within(modal).findByRole('option', { name: /Talle 42/i })
+
+    await user.click(within(modal).getByRole('button', { name: /^registrar movimiento$/i }))
+
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/movimientos', {
+        id_inventario: 101,
+        tipo: 'SALIDA',
+        cantidad: 1,
+        observacion: undefined,
+      })
+    })
+  })
 })

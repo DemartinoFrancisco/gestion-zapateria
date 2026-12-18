@@ -114,12 +114,8 @@ export default function Login() {
                 },
               })}
             />
-            {errors.username ? (
+            {errors.username && (
               <p className="mt-1 text-xs text-red-600 font-medium">{errors.username.message}</p>
-            ) : (
-              <p className="mt-1.5 text-xs text-gray-500">
-                Distingue mayúsculas y minúsculas (máximo 10 caracteres).
-              </p>
             )}
           </div>
 
@@ -158,13 +154,8 @@ export default function Login() {
                 {showPassword ? 'Ocultar' : 'Ver'}
               </button>
             </div>
-            {errors.password ? (
+            {errors.password && (
               <p className="mt-1 text-xs text-red-600 font-medium">{errors.password.message}</p>
-            ) : (
-              <p className="mt-1.5 text-xs text-gray-500 leading-relaxed">
-                Distingue mayúsculas y minúsculas. Requiere mínimo 1 mayúscula, 1 minúscula y 1
-                número (máx. 10 caracteres).
-              </p>
             )}
           </div>
 

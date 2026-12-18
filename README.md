@@ -2,15 +2,15 @@
 
 Sistema full-stack desarrollado para administrar el catálogo de calzado, marcas, categorías, stock por talle y libro de auditoría de movimientos, originado a partir de una necesidad real de un local de calzado de la peatonal de Quilmes.
 
-- 📄 **[Informe Técnico y de Arquitectura (`Informe-Tecnico-Zapateria.pdf`)](./Informe-Tecnico-Zapateria.pdf)** — Modelo de base de datos, paradigmas, patrones de diseño y decisiones técnicas destacadas.
-- 🎥 **Video Demo (Frontend React + Swagger UI):** *(agregar enlace al video una vez subido)*
+- 📄 **[Informe Técnico (`Informe-Tecnico-Zapateria.pdf`)](./Informe-Tecnico-Zapateria.pdf)**.
+- 🎥 **[Video Demo](https://youtu.be/OKOdTBEkcR4)** — Recorrido rápido por el panel web y la API interactiva.
 
 ---
 
 ## Stack Tecnológico
 
 
-- **Backend:** Node.js, NestJS 12, TypeScript 6, Prisma ORM 7, Swagger OpenAPI, autenticación JWT nativa (`crypto` con `scrypt` y `HMAC-SHA256`)
+- **Backend:** Node.js, NestJS 12, TypeScript 6, Prisma ORM 7, Swagger OpenAPI, autenticación JWT nativa (crypto con scrypt y HMAC-SHA256)
 - **Frontend:** JavaScript ES6, React 19, Vite 8, Tailwind CSS 3
 - **Base de Datos:** SQL — MySQL 8 (motor InnoDB)
 - **Calidad y Testing:** Vitest, Supertest, Playwright
@@ -19,7 +19,7 @@ Sistema full-stack desarrollado para administrar el catálogo de calzado, marcas
 
 ## Requisitos Previos
 
-- **Node.js** `>= 20` y **npm**
+- **Node.js** 20.0+ y **npm**
 - **MySQL 8.0+** corriendo en el puerto `3306`
 
 ---
@@ -27,11 +27,12 @@ Sistema full-stack desarrollado para administrar el catálogo de calzado, marcas
 ## Instalación y Ejecución Local
 
 ### 1. Base de Datos
-Ejecutar `backend-zapateria/database/database.sql` en MySQL para crear la base de datos `zapateria` y sus 6 tablas con claves foráneas, índices y restricciones `CHECK`.
+Ejecutar `backend-zapateria/database/database.sql` en MySQL para crear la base de datos `zapateria` y sus 6 tablas.
 
 ### 2. Backend (`backend-zapateria`)
 Copiar `backend-zapateria/.env.example` como `backend-zapateria/.env` y completar las variables de entorno con tus datos locales.
 
+Ejecutar estos 5 comandos de terminal para encender el servidor por primera vez:
 ```bash
 cd backend-zapateria
 npm install
@@ -41,12 +42,12 @@ npm run start:dev
 ```
 
 - API: `http://localhost:3000`
-- Healthcheck: `http://localhost:3000/health`
 - Documentación interactiva Swagger: `http://localhost:3000/api`
 
 ### 3. Frontend (`frontend-zapateria`)
-En otra terminal, copiar `frontend-zapateria/.env.example` como `frontend-zapateria/.env` (`VITE_API_URL=http://localhost:3000`) y levantar Vite:
+Copiar `frontend-zapateria/.env.example` como `frontend-zapateria/.env`.
 
+Ejecutar estos 3 comandos en otra terminal para encender el panel web por primera vez:
 ```bash
 cd frontend-zapateria
 npm install

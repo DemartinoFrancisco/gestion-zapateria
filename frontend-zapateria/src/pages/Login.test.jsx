@@ -24,7 +24,7 @@ describe('Autenticación y Login', () => {
     localStorage.clear();
   });
 
-  it('redirige a /login cuando se intenta acceder a una ruta protegida sin sesión y muestra las aclaraciones de formato', () => {
+  it('redirige a /login cuando se intenta acceder a una ruta protegida sin sesión y no expone políticas de contraseña', () => {
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/zapatos']}>
@@ -47,8 +47,11 @@ describe('Autenticación y Login', () => {
     expect(screen.getByLabelText(/usuario/i)).toHaveAttribute('maxLength', '10');
     expect(screen.getByLabelText(/contraseña/i)).toHaveAttribute('maxLength', '10');
     expect(
-      screen.getByText(/requiere mínimo 1 mayúscula, 1 minúscula y 1 número/i),
-    ).toBeInTheDocument();
+      screen.queryByText(/requiere mínimo 1 mayúscula/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/distingue mayúsculas y minúsculas/i),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText('Panel Privado')).not.toBeInTheDocument();
   });
 

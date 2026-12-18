@@ -50,7 +50,12 @@ const INITIAL_MODAL_FORM = {
   tipo: 'INGRESO',
   cantidad: 1,
   observacion: '',
+  selectedMarcaInactiva: false,
+  selectedCategoriaInactiva: false,
+  selectedModeloInactivo: false,
 };
+
+const ACTIVE_PARENT_PARAMS = { activa: true };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pantalla Principal: Movimientos (Historial Inmutable de Auditoría)
@@ -132,7 +137,7 @@ export default function Movimientos() {
   );
 
   const modalModelParams = useMemo(() => {
-    const params = { activo: true };
+    const params = modalForm.tipo === 'INGRESO' ? { activo: true } : {};
     if (modalForm.id_marca) {
       params.id_marca = modalForm.id_marca;
     } else if (modalForm.marcaText) {
@@ -145,6 +150,7 @@ export default function Movimientos() {
     }
     return params;
   }, [
+    modalForm.tipo,
     modalForm.id_marca,
     modalForm.marcaText,
     modalForm.id_categoria,
@@ -385,15 +391,49 @@ export default function Movimientos() {
     };
   }, [isModalOpen, modalSubmitting, handleCloseModal]);
 
+  const handleChangeModalTipo = (nuevoTipo) => {
+    setModalError('');
+    if (nuevoTipo === 'SALIDA') {
+      setModalForm((prev) => ({ ...prev, tipo: 'SALIDA' }));
+      return;
+    }
+
+    const limpiarMarca = modalForm.selectedMarcaInactiva;
+    const limpiarCategoria = modalForm.selectedCategoriaInactiva;
+    const limpiarModelo =
+      limpiarMarca || limpiarCategoria || modalForm.selectedModeloInactivo;
+
+    if (limpiarModelo) {
+      setModalTalles([]);
+    }
+
+    setModalForm((prev) => ({
+      ...prev,
+      tipo: 'INGRESO',
+      ...(limpiarMarca
+        ? { id_marca: '', marcaText: '', selectedMarcaInactiva: false }
+        : {}),
+      ...(limpiarCategoria
+        ? { id_categoria: '', categoriaText: '', selectedCategoriaInactiva: false }
+        : {}),
+      ...(limpiarModelo
+        ? { id_modelo: '', modeloText: '', id_inventario: '', selectedModeloInactivo: false }
+        : {}),
+    }));
+  };
+
   const handleModalSelectMarca = (opt) => {
     const marcaId = opt?.id || '';
     const marcaNombre = opt?.name || '';
+    const esInactiva = opt?.item?.activa === false;
     setModalForm((prev) => ({
       ...prev,
       id_marca: marcaId,
       marcaText: marcaNombre,
+      selectedMarcaInactiva: esInactiva,
       id_modelo: '',
       modeloText: '',
+      selectedModeloInactivo: false,
       id_inventario: '',
     }));
     setModalTalles([]);
@@ -404,7 +444,16 @@ export default function Movimientos() {
     setModalForm((prev) => ({
       ...prev,
       marcaText: val,
-      ...(val === '' ? { id_marca: '', id_modelo: '', modeloText: '', id_inventario: '' } : {}),
+      ...(val === ''
+        ? {
+            id_marca: '',
+            selectedMarcaInactiva: false,
+            id_modelo: '',
+            modeloText: '',
+            selectedModeloInactivo: false,
+            id_inventario: '',
+          }
+        : {}),
     }));
     if (val === '') {
       setModalTalles([]);
@@ -414,12 +463,15 @@ export default function Movimientos() {
   const handleModalSelectCategoria = (opt) => {
     const catId = opt?.id || '';
     const catNombre = opt?.name || '';
+    const esInactiva = opt?.item?.activa === false;
     setModalForm((prev) => ({
       ...prev,
       id_categoria: catId,
       categoriaText: catNombre,
+      selectedCategoriaInactiva: esInactiva,
       id_modelo: '',
       modeloText: '',
+      selectedModeloInactivo: false,
       id_inventario: '',
     }));
     setModalTalles([]);
@@ -430,7 +482,16 @@ export default function Movimientos() {
     setModalForm((prev) => ({
       ...prev,
       categoriaText: val,
-      ...(val === '' ? { id_categoria: '', id_modelo: '', modeloText: '', id_inventario: '' } : {}),
+      ...(val === ''
+        ? {
+            id_categoria: '',
+            selectedCategoriaInactiva: false,
+            id_modelo: '',
+            modeloText: '',
+            selectedModeloInactivo: false,
+            id_inventario: '',
+          }
+        : {}),
     }));
     if (val === '') {
       setModalTalles([]);
@@ -440,12 +501,20 @@ export default function Movimientos() {
   const handleModalSelectModelo = async (opt) => {
     const modeloId = opt?.id || '';
     const modeloNombre = opt?.name || '';
+    const item = opt?.item;
+    const esInactivo = Boolean(
+      item &&
+        (item.activo === false ||
+          item.marca_activa === false ||
+          item.categoria_activa === false),
+    );
     const seq = ++modalTallesSeqRef.current;
 
     setModalForm((prev) => ({
       ...prev,
       id_modelo: modeloId,
       modeloText: modeloNombre,
+      selectedModeloInactivo: esInactivo,
       id_inventario: '',
     }));
     setModalError('');
@@ -1185,16 +1254,63 @@ export default function Movimientos() {
                 </div>
               )}
 
-              {/* Paso 1: Filtro previo por Marca y/o Categoría */}
+              {/* Paso 1: Tipo de Operación */}
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">
+                  Tipo de operación <span className="text-red-500">*</span>
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleChangeModalTipo('INGRESO')}
+                    className={`py-1.5 px-3 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition ${
+                      modalForm.tipo === 'INGRESO'
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-xs ring-2 ring-emerald-200'
+                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                    </svg>
+                    <span>Ingreso</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleChangeModalTipo('SALIDA')}
+                    className={`py-1.5 px-3 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition ${
+                      modalForm.tipo === 'SALIDA'
+                        ? 'bg-rose-50 border-rose-500 text-rose-700 shadow-xs ring-2 ring-rose-200'
+                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    <svg className="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 12H4" />
+                    </svg>
+                    <span>Egreso</span>
+                  </button>
+                </div>
+                {modalForm.tipo === 'SALIDA' && (
+                  <p className="text-xs text-gray-500 mt-1.5">
+                    Incluye marcas, categorías y modelos inactivos para liquidar stock remanente.
+                  </p>
+                )}
+              </div>
+
+              {/* Paso 2: Filtro previo por Marca y/o Categoría */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <SearchableAutocompleteInput
                     label="Marca"
                     endpoint="/marcas"
+                    queryParams={modalForm.tipo === 'INGRESO' ? ACTIVE_PARENT_PARAMS : null}
                     idField="id_marca"
                     nameField="nombre_marca"
                     idValue={modalForm.id_marca}
                     textValue={modalForm.marcaText}
+                    formatOptionLabel={(item) =>
+                      item.activa === false ? `${item.nombre_marca} (Inactiva)` : item.nombre_marca
+                    }
                     onSelect={(opt) => handleModalSelectMarca(opt)}
                     onTextChange={handleModalMarcaTextChange}
                     placeholder="Ej: Nike, Adidas..."
@@ -1209,10 +1325,16 @@ export default function Movimientos() {
                   <SearchableAutocompleteInput
                     label="Categoría"
                     endpoint="/categorias"
+                    queryParams={modalForm.tipo === 'INGRESO' ? ACTIVE_PARENT_PARAMS : null}
                     idField="id_categoria"
                     nameField="nombre_categoria"
                     idValue={modalForm.id_categoria}
                     textValue={modalForm.categoriaText}
+                    formatOptionLabel={(item) =>
+                      item.activa === false
+                        ? `${item.nombre_categoria} (Inactiva)`
+                        : item.nombre_categoria
+                    }
                     onSelect={(opt) => handleModalSelectCategoria(opt)}
                     onTextChange={handleModalCategoriaTextChange}
                     placeholder="Ej: Running, Casual..."
@@ -1224,7 +1346,7 @@ export default function Movimientos() {
                 </div>
               </div>
 
-              {/* Paso 2: Modelo acotado a la Marca y/o Categoría */}
+              {/* Paso 3: Modelo acotado a la Marca y/o Categoría */}
               <SearchableAutocompleteInput
                 label="Modelo"
                 required
@@ -1236,17 +1358,24 @@ export default function Movimientos() {
                 textValue={modalForm.modeloText}
                 disabled={!isModalFunnelUnlocked || modalSubmitting}
                 disabledPlaceholder="Elegí primero una marca o categoría..."
-                formatOptionLabel={(item) =>
-                  item.marcas?.nombre_marca
+                formatOptionLabel={(item) => {
+                  const base = item.marcas?.nombre_marca
                     ? `${item.nombre_modelo} - ${item.marcas.nombre_marca}`
-                    : item.nombre_modelo
-                }
+                    : item.nombre_modelo;
+                  const esInactivo =
+                    item.activo === false ||
+                    item.marca_activa === false ||
+                    item.categoria_activa === false;
+                  return esInactivo ? `${base} (Inactivo)` : base;
+                }}
                 onSelect={(opt) => handleModalSelectModelo(opt)}
                 onTextChange={(val) => {
                   setModalForm((prev) => ({
                     ...prev,
                     modeloText: val,
-                    ...(val === '' ? { id_modelo: '', id_inventario: '' } : {}),
+                    ...(val === ''
+                      ? { id_modelo: '', selectedModeloInactivo: false, id_inventario: '' }
+                      : {}),
                   }));
                   if (!val) setModalTalles([]);
                 }}
@@ -1360,44 +1489,6 @@ export default function Movimientos() {
                       Supera el stock disponible ({selectedModalTalle?.stock_actual} un.).
                     </p>
                   ) : null}
-                </div>
-              </div>
-
-              {/* Campo 5: Tipo de Operación */}
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">
-                  Tipo de operación <span className="text-red-500">*</span>
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setModalForm((prev) => ({ ...prev, tipo: 'INGRESO' }))}
-                    className={`py-1.5 px-3 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition ${
-                      modalForm.tipo === 'INGRESO'
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-xs ring-2 ring-emerald-200'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                    }`}
-                  >
-                    <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                    </svg>
-                    <span>Ingreso</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setModalForm((prev) => ({ ...prev, tipo: 'SALIDA' }))}
-                    className={`py-1.5 px-3 rounded-lg border text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition ${
-                      modalForm.tipo === 'SALIDA'
-                        ? 'bg-rose-50 border-rose-500 text-rose-700 shadow-xs ring-2 ring-rose-200'
-                        : 'border-gray-200 text-gray-600 hover:bg-gray-50'
-                    }`}
-                  >
-                    <svg className="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 12H4" />
-                    </svg>
-                    <span>Egreso</span>
-                  </button>
                 </div>
               </div>
 
