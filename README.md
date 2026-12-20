@@ -2,7 +2,7 @@
 
 Sistema full-stack desarrollado para administrar el catálogo de calzado, marcas, categorías, stock por talle y libro de auditoría de movimientos, originado a partir de una necesidad real de un local de calzado de la peatonal de Quilmes.
 
-- 📄 **[Informe Técnico (`Informe-Tecnico-Zapateria.pdf`)](./Informe-Tecnico-Zapateria.pdf)**.
+- 📄 **[Informe Técnico](./Informe-Tecnico-Zapateria.pdf)**.
 - 🎥 **[Video Demo](https://youtu.be/OKOdTBEkcR4)** — Recorrido rápido por el panel web y la API interactiva.
 
 ---
@@ -19,7 +19,7 @@ Sistema full-stack desarrollado para administrar el catálogo de calzado, marcas
 
 ## Requisitos Previos
 
-- **Node.js** 20.0+ y **npm**
+- **Node.js 20.0+ y npm**
 - **MySQL 8.0+** corriendo en el puerto `3306`
 
 ---
@@ -29,7 +29,7 @@ Sistema full-stack desarrollado para administrar el catálogo de calzado, marcas
 ### 1. Base de Datos
 Ejecutar `backend-zapateria/database/database.sql` en MySQL para crear la base de datos `zapateria` y sus 6 tablas.
 
-### 2. Backend (`backend-zapateria`)
+### 2. Backend
 Copiar `backend-zapateria/.env.example` como `backend-zapateria/.env` y completar las variables de entorno con tus datos locales.
 
 Ejecutar estos 5 comandos de terminal para encender el servidor por primera vez:
@@ -44,7 +44,7 @@ npm run start:dev
 - API: `http://localhost:3000`
 - Documentación interactiva Swagger: `http://localhost:3000/api`
 
-### 3. Frontend (`frontend-zapateria`)
+### 3. Frontend
 Copiar `frontend-zapateria/.env.example` como `frontend-zapateria/.env`.
 
 Ejecutar estos 3 comandos en otra terminal para encender el panel web por primera vez:
