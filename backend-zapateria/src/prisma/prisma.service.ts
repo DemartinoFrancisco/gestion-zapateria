@@ -17,6 +17,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       );
     }
 
+    const useSsl = process.env.DB_SSL?.trim().toLowerCase() === 'true';
+
     const adapter = new PrismaMariaDb({
       host,
       port: Number(process.env.DB_PORT ?? 3306),
@@ -24,6 +26,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       password: process.env.DB_PASSWORD ?? '',
       database,
       allowPublicKeyRetrieval: true, // Habilita la negociación de clave pública RSA con MySQL 8
+      ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     });
 
     // Le pasamos el adaptador a Prisma

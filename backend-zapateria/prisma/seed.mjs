@@ -49,6 +49,8 @@ async function main() {
 
   const nombre = process.env.INITIAL_ADMIN_NAME?.trim() || username;
 
+  const useSsl = process.env.DB_SSL?.trim().toLowerCase() === 'true';
+
   const adapter = new PrismaMariaDb({
     host,
     port: Number(process.env.DB_PORT ?? 3306),
@@ -56,6 +58,7 @@ async function main() {
     password: process.env.DB_PASSWORD ?? '',
     database,
     allowPublicKeyRetrieval: true,
+    ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   });
 
   const prisma = new PrismaClient({ adapter });

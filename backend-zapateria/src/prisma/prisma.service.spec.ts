@@ -33,6 +33,12 @@ describe('PrismaService (Unit Tests)', () => {
     expect(() => new PrismaService()).toThrow(/Faltan variables de entorno críticas/);
   });
 
+  it('debería instanciarse correctamente cuando DB_SSL es true', () => {
+    process.env.DB_SSL = 'true';
+    const sslService = new PrismaService();
+    expect(sslService).toBeDefined();
+  });
+
   it('debería ejecutar $connect al inicializarse el módulo (onModuleInit)', async () => {
     const spyConnect = vi.spyOn(service, '$connect').mockResolvedValue(undefined);
 
